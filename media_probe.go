@@ -90,25 +90,62 @@ func detectHDRMetaUncached(videoFile string) (primaries, transfer, space string)
 	return
 }
 
-func detectDolbyVision(videoFile string) bool {
-	return cachedProbe("dovi", videoFile, func() bool {
-		return detectDolbyVisionUncached(videoFile)
+type streamSideData struct {
+	isDV      bool
+	hasHDRTag bool
+}
+
+func probeSideData(videoFile string) streamSideData {
+	return cachedProbe("sidedata", videoFile, func() streamSideData {
+		return probeSideDataUncached(videoFile)
 	})
 }
 
-func detectDolbyVisionUncached(videoFile string) bool {
-	cmd := exec.Command("ffprobe", "-v", "quiet",
+func probeSideDataUncached(videoFile string) streamSideData {
+	cmd := exec.Command("ffprobe", "-v", "error",
 		"-select_streams", "v:0",
-		"-show_side_data",
+		"-show_streams",
 		"-of", "json",
 		videoFile)
 	hideWindow(cmd)
 	out, err := cmd.Output()
 	if err != nil {
-		return false
+		return streamSideData{}
 	}
-	return strings.Contains(string(out), `"side_data_type":"DOVI"`) ||
-		strings.Contains(string(out), "Dolby Vision")
+	lower := strings.ToLower(string(out))
+	var sd streamSideData
+	if strings.Contains(lower, "dovi configuration record") ||
+		strings.Contains(lower, "\"codec_tag_string\": \"dvh1\"") ||
+		strings.Contains(lower, "\"codec_tag_string\": \"dvhe\"") ||
+		strings.Contains(lower, "\"codec_tag_string\": \"dvav\"") ||
+		strings.Contains(lower, "\"codec_tag_string\": \"dva1\"") {
+		sd.isDV = true
+	}
+	if strings.Contains(lower, "mastering display metadata") ||
+		strings.Contains(lower, "content light level metadata") {
+		sd.hasHDRTag = true
+	}
+	return sd
+}
+
+func detectDolbyVision(videoFile string) bool {
+	return probeSideData(videoFile).isDV
+}
+
+func isHDRTransfer(transfer string) bool {
+	return transfer == "smpte2084" || transfer == "arib-std-b67"
+}
+
+func isHDRSource(info *videoInfo, videoFile string) bool {
+	sd := probeSideData(videoFile)
+	if sd.isDV || sd.hasHDRTag {
+		return true
+	}
+	primaries, transfer, _ := hdrMetaOf(info, videoFile)
+	if isHDRTransfer(transfer) {
+		return true
+	}
+	return primaries == "bt2020" && (transfer == "" || transfer == "unknown")
 }
 
 type cropSample struct {

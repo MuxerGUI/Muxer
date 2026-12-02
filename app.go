@@ -1463,18 +1463,8 @@ func (a *App) buildSoftMuxCmd(videoFile string, subtitleFiles []string, outputPa
 
 	args = append(args, "-c:v", "copy")
 
-	isDVSoft := detectDolbyVision(videoFile)
-	if isDVSoft && (opts.StripDV || !opts.HDRPassthrough) {
-		bsf := ""
-		if strings.Contains(strings.ToLower(info.VideoCodec), "hevc") || strings.Contains(strings.ToLower(info.VideoCodec), "h265") {
-			bsf = "hevc_mp4toannexb"
-		} else if strings.Contains(strings.ToLower(info.VideoCodec), "h264") || strings.Contains(strings.ToLower(info.VideoCodec), "avc") {
-			bsf = "h264_mp4toannexb"
-		}
-		if bsf != "" {
-			args = append(args, "-bsf:v", bsf)
-			a.log("info", "DV 层已剥离")
-		}
+	if detectDolbyVision(videoFile) {
+		a.log("info", "杜比视界：copy 模式原样保留")
 	}
 
 	abr := opts.AudioBitrate
@@ -1697,30 +1687,33 @@ func (a *App) buildHardsubCmd(videoFile, subtitleFile, outputPath string, opts P
 		}
 	}
 
-	needHDR2SDR := opts.HDR2SDR
-	if !needHDR2SDR && opts.Encoder == "qsv" {
-		primaries, transfer, _ := hdrMetaOf(info, videoFile)
-		if primaries == "bt2020" || transfer == "smpte2084" || transfer == "arib-std-b67" {
-			needHDR2SDR = true
-		}
-	}
+	hdrSource := isHDRSource(info, videoFile)
 	isDVSource := detectDolbyVision(videoFile)
+	needHDR2SDR := opts.HDR2SDR
+	if !needHDR2SDR && opts.Encoder == "qsv" && hdrSource {
+		needHDR2SDR = true
+	}
+	hdrPass := opts.HDRPassthrough
+	if !needHDR2SDR && hdrSource {
+		hdrPass = true
+	}
 	if isDVSource {
-		if !opts.HDRPassthrough {
-			needHDR2SDR = true
-		}
-		if opts.StripDV || opts.HDR2SDR {
+		if needHDR2SDR {
 			a.log("info", "杜比视界 → SDR")
 		} else {
-			a.log("warn", "杜比视界 自动开启色调映射")
+			a.log("info", "杜比视界 → HDR10 透传")
 		}
+	} else if hdrPass && !opts.HDRPassthrough {
+		a.log("info", "HDR 自动透传")
 	}
 	qsvHDR := false
+	tonemapped := false
 	if needHDR2SDR {
-		if tm := wmTonemapFilter(info, videoFile); tm != "" {
+		if tm := wmEffectiveTonemapFilter(info, videoFile); tm != "" {
 			preSubParts = append(preSubParts, tm)
+			tonemapped = true
 		} else {
-			a.log("warn", "HDR→SDR 跳过: 传输曲线未知")
+			a.log("info", "源为 SDR，无需 HDR→SDR")
 		}
 		if opts.Encoder == "qsv" {
 			qsvHDR = true
@@ -1791,7 +1784,7 @@ func (a *App) buildHardsubCmd(videoFile, subtitleFile, outputPath string, opts P
 	bumperFix := ""
 	if useBumper {
 		bumperIdx = dynAdBumperIndex(opts, isBitmapSub, subEmbedded)
-		if opts.HDRPassthrough && !needHDR2SDR {
+		if hdrPass && !needHDR2SDR {
 			bumperFix = dynAdBumperHDRFix(info, videoFile)
 			if bumperFix == "" {
 				a.log("warn", "厂标 SDR 叠加: 传输曲线未知")
@@ -1841,10 +1834,7 @@ func (a *App) buildHardsubCmd(videoFile, subtitleFile, outputPath string, opts P
 	}
 	webTonemap := ""
 	if opts.web != nil && !needHDR2SDR {
-		webTonemap = wmTonemapFilter(info, videoFile)
-		if webTonemap == "" && isDVSource {
-			webTonemap = "zscale=t=linear:npl=100:tin=smpte2084:pin=bt2020:min=bt2020nc,format=gbrpf32le,zscale=p=bt709:t=bt709:m=bt709,format=yuv420p"
-		}
+		webTonemap = wmEffectiveTonemapFilter(info, videoFile)
 		if webTonemap != "" {
 			a.log("info", "在线版 HDR→SDR")
 		}
@@ -2022,15 +2012,28 @@ func (a *App) buildHardsubCmd(videoFile, subtitleFile, outputPath string, opts P
 		args = append(args, "-pix_fmt", "yuv420p10le")
 	}
 
-	if opts.HDRPassthrough && !qsvHDR {
+	if hdrPass {
 		primaries, transfer, space := hdrMetaOf(info, videoFile)
-		if primaries != "" {
+		if hdrSource {
+			if !isHDRTransfer(transfer) {
+				transfer = "smpte2084"
+			}
+			if primaries == "" || primaries == "unknown" {
+				primaries = "bt2020"
+			}
+			if space == "" || space == "unknown" {
+				space = "bt2020nc"
+			}
+		}
+		if primaries != "" && primaries != "unknown" {
 			args = append(args, "-color_primaries", primaries, "-color_trc", transfer, "-colorspace", space)
 		}
-		if isH265 && opts.Encoder == "cpu" && primaries == "bt2020" {
+		if isH265 && opts.Encoder == "cpu" && primaries == "bt2020" && isHDRTransfer(transfer) {
 			args = append(args, "-x265-params",
-				"hdr-opt=1:repeat-headers=1:colorprim=bt2020:transfer=smpte2084:colormatrix=bt2020nc")
+				fmt.Sprintf("hdr-opt=1:repeat-headers=1:colorprim=%s:transfer=%s:colormatrix=%s", primaries, transfer, space))
 		}
+	} else if tonemapped {
+		args = append(args, "-color_primaries", "bt709", "-color_trc", "bt709", "-colorspace", "bt709")
 	}
 
 	chapterMap := "0"
@@ -2072,7 +2075,7 @@ func (a *App) buildHardsubCmd(videoFile, subtitleFile, outputPath string, opts P
 		if isBitmapSub && info != nil && info.Duration > 0 {
 			bitmapDur = info.Duration + opts.DynAdHeadPad + opts.DynAdTailPad
 		}
-		args = appendWebOutput(args, opts.web, webAudioMap, afJoined, chapterMap, bitmapDur, webTonemap != "" || needHDR2SDR)
+		args = appendWebOutput(args, opts.web, webAudioMap, afJoined, chapterMap, bitmapDur, webTonemap != "" || tonemapped)
 	}
 
 	cmd := exec.Command(args[0], args[1:]...)
