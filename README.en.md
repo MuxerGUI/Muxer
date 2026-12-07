@@ -65,7 +65,8 @@ The `模型说明.md` shipped with the drive bundle has the details.
 - **Subtitle offset** — shift the whole subtitle timeline, for both soft mux and burn-in
 - **Output containers** — MP4 / MKV
 - **Presets** — soft mux recommended, 4K high quality, 1080p standard, fast turnaround, dedicated GPU efficiency (H.265 · NVENC), and integrated GPU (Intel QSV), one click each
-- **Advanced options** — 10-bit, HDR passthrough, audio bitrate, track selection and delay, loudness normalization, custom FFmpeg arguments
+- **HDR sources** — burn-in detects PQ / HLG / Dolby Vision sources on its own. By default HDR is kept and the color tags are written (BT.2020 with PQ or HLG); with "HDR→SDR" checked the picture is tone-mapped to BT.709, and QSV always converts to SDR. The web copy is always SDR. Dolby Vision is handled through its HDR10-compatible layer; Profile 5, which has none, cannot be rendered with correct colors
+- **Advanced options** — 10-bit, HDR→SDR, audio bitrate, track selection and delay, loudness normalization, custom FFmpeg arguments
 - **Batch processing** — pairs videos with subtitles by filename, with multi-track subtitle support
 - **AI filename analysis** — parses a batch of video and subtitle filenames, works out episode numbers and likely pairings, and suggests clean output names. Large files missing a real extension get one from ffprobe first (extension only, original name untouched); only files that actually contain a video stream are probed, and hidden files or unfinished downloads are skipped
 - **Bilingual styling** — when a subtitle turns out to be Chinese/English bilingual, it's converted to a styled ASS with normal-size Chinese and smaller grey English, used for both burn-in and soft mux
@@ -83,7 +84,7 @@ The `模型说明.md` shipped with the drive bundle has the details.
 A burn-in watermark job that runs independently of the muxing pipeline (branding comes from the `watermark*` fields in `keys.json`). Each source video gets its own subfolder containing the burned output, a 5×3 cover sheet, and 15 preview stills.
 
 - **Randomized placement** — two layers (rotating corners plus a brief centre flash) with per-instance jitter in size, opacity, and shadow direction, which defeats template matching and fixed cropping
-- **Automatic HDR tone mapping** — PQ / HLG sources get an HDR→SDR pass inserted (this pipeline outputs 8-bit, and skipping it yields a washed-out, dim result)
+- **Automatic HDR tone mapping** — HDR sources (PQ / HLG / Dolby Vision) are tone-mapped to SDR and tagged BT.709 (this pipeline outputs 8-bit, and skipping it yields a washed-out, dim result)
 - **Web copy alongside** (optional) — shares the spec and encoder settings with burn-in muxing, producing the master plus `<title>.在线版.mp4` in the same pass
 - **Output bundling** — strips odd symbols from folder and file names, removes filler letters used to dodge moderation, deletes `.error.log` files and empty folders left by aborted runs, then groups everything by streamer into at most 10 archives inside one dated folder, ready to upload
   - **Dated folder** — `month + day + 3-digit count` (zero-padded), e.g. 194 outputs on 09/21 → `E:\output\0921194\`, containing `1_主播名\` … `10_主播名\`. The count reflects only non-empty output folders from this batch

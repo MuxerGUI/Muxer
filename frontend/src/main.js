@@ -98,7 +98,7 @@ function saveDirs() {
 }
 
 const ENCODE_SELECTS  = ['encoderSelect', 'codecSelect', 'crfSelect', 'presetSelect', 'scaleSelect', 'audioBitrate', 'audioTrack', 'webCodec']
-const ENCODE_CHECKS   = ['keepOriginalSubs', 'chkEmbedFonts', 'chkNormalize', 'chkTenBit', 'chkHDR', 'chkHDR2SDR', 'chkAutoCrop', 'chkStripDV', 'chkMultiSub', 'chkKeepSubStyle', 'chkWebVersion']
+const ENCODE_CHECKS   = ['keepOriginalSubs', 'chkEmbedFonts', 'chkNormalize', 'chkTenBit', 'chkHDR2SDR', 'chkAutoCrop', 'chkMultiSub', 'chkKeepSubStyle', 'chkWebVersion']
 const ENCODE_RADIOS   = ['mode', 'format']
 
 function saveEncodeOpts() {
@@ -815,11 +815,9 @@ function collectOpts() {
     audioTrackIndex:  parseInt(document.getElementById('audioTrack').value, 10),
     audioDelay:       Math.round(clampNum(document.getElementById('audioDelay').value, -60000, 60000, 0)),
     tenBit:           document.getElementById('chkTenBit').checked,
-    hdrPassthrough:   document.getElementById('chkHDR').checked,
     hdr2sdr:          document.getElementById('chkHDR2SDR').checked,
     autoCrop:         autoCropChecked,
     keepSubStyle:     document.getElementById('chkKeepSubStyle')?.checked || false,
-    stripDv:          document.getElementById('chkStripDV').checked,
     audioBitrate:     document.getElementById('audioBitrate').value,
     multiSub:         document.getElementById('chkMultiSub').checked,
     extraArgs:        document.getElementById('extraArgs').value.trim(),
@@ -983,7 +981,7 @@ window.previewCompress = async function () {
     scaleHeight:  parseInt(document.getElementById('scaleSelect').value, 10),
     tenBit:       document.getElementById('chkTenBit').checked,
     format: 'mp4', subtitleOffset: 0, audioTrackIndex: -1, audioDelay: 0,
-    audioBitrate: '192k', multiSub: false, hdrPassthrough: false,
+    audioBitrate: '192k', multiSub: false,
     keepOriginalSubs: false, embedFonts: false, normalizeAudio: false,
     extraArgs: '', filenameTmpl: '', notify: false, autoOpenOutput: false,
   }

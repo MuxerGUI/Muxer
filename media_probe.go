@@ -137,15 +137,33 @@ func isHDRTransfer(transfer string) bool {
 }
 
 func isHDRSource(info *videoInfo, videoFile string) bool {
-	sd := probeSideData(videoFile)
-	if sd.isDV || sd.hasHDRTag {
-		return true
-	}
 	primaries, transfer, _ := hdrMetaOf(info, videoFile)
 	if isHDRTransfer(transfer) {
 		return true
 	}
-	return primaries == "bt2020" && (transfer == "" || transfer == "unknown")
+	if transfer != "" && transfer != "unknown" {
+		return false
+	}
+	sd := probeSideData(videoFile)
+	return sd.isDV || sd.hasHDRTag || primaries == "bt2020"
+}
+
+func colorTagFilter(primaries, transfer, space string) string {
+	return "setparams=color_primaries=" + primaries + ":color_trc=" + transfer + ":colorspace=" + space
+}
+
+func hdrTagsOf(info *videoInfo, videoFile string) (primaries, transfer, space string) {
+	primaries, transfer, space = hdrMetaOf(info, videoFile)
+	if !isHDRTransfer(transfer) {
+		transfer = "smpte2084"
+	}
+	if primaries == "" || primaries == "unknown" {
+		primaries = "bt2020"
+	}
+	if space == "" || space == "unknown" {
+		space = "bt2020nc"
+	}
+	return
 }
 
 type cropSample struct {

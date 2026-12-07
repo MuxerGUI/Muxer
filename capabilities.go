@@ -153,7 +153,7 @@ func (a *App) CheckCapabilities() []CapabilityCheck {
 			"不支持时自动降级为 hq，同码率下画质略低，不影响能否压制")
 	}
 
-	ok, m = hasFilters("zscale")
+	ok, m = hasFilters("zscale", "tonemap", "sidedata", "setparams")
 	add("HDR 色调映射（libzimg）", ok, false, miss(ok, m),
 		"缺失则 HDR 片源无法转 SDR。注意后果不是「跳过」而是成品颜色发灰发暗")
 

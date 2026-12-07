@@ -42,7 +42,7 @@ func dynAdPadFilter(headPad, tailPad float64) string {
 	return "tpad=" + strings.Join(opts, ":")
 }
 
-func dynAdOverlayStage(prevLabel, outLabel string, bumperIdx int, headPad, tailPad, contentDur float64, outH int, hdrFix string) string {
+func dynAdOverlayStage(prevLabel, outLabel string, bumperIdx int, headPad, tailPad, contentDur float64, outH int, hdrFix string, tenBit bool) string {
 	seg := headPad
 	if tailPad > seg {
 		seg = tailPad
@@ -59,6 +59,9 @@ func dynAdOverlayStage(prevLabel, outLabel string, bumperIdx int, headPad, tailP
 	}
 	base += ",setsar=1,tpad=stop_mode=clone:stop_duration=1"
 	ov := "x=(W-w)/2:y=(H-h)/2:eof_action=pass"
+	if tenBit {
+		ov += ":format=yuv420p10"
+	}
 	var parts []string
 	switch {
 	case headPad > 0 && tailPad > 0:
@@ -86,16 +89,7 @@ func dynAdOverlayStage(prevLabel, outLabel string, bumperIdx int, headPad, tailP
 }
 
 func dynAdBumperHDRFix(info *videoInfo, videoFile string) string {
-	primaries, transfer, matrix := hdrMetaOf(info, videoFile)
-	if transfer != "smpte2084" && transfer != "arib-std-b67" {
-		return ""
-	}
-	if primaries == "" || primaries == "unknown" {
-		primaries = "bt2020"
-	}
-	if matrix == "" || matrix == "unknown" {
-		matrix = "bt2020nc"
-	}
+	primaries, transfer, matrix := hdrTagsOf(info, videoFile)
 	return fmt.Sprintf("zscale=pin=bt709:tin=bt709:min=bt709:p=bt709:t=linear:npl=100,format=gbrpf32le,zscale=p=%s:t=%s:m=%s,format=yuv420p10le", primaries, transfer, matrix)
 }
 

@@ -383,10 +383,8 @@ export namespace main {
 	    audioTrackIndex: number;
 	    audioDelay: number;
 	    tenBit: boolean;
-	    hdrPassthrough: boolean;
 	    hdr2sdr: boolean;
 	    autoCrop: boolean;
-	    stripDv: boolean;
 	    audioBitrate: string;
 	    multiSub: boolean;
 	    extraArgs: string;
@@ -424,10 +422,8 @@ export namespace main {
 	        this.audioTrackIndex = source["audioTrackIndex"];
 	        this.audioDelay = source["audioDelay"];
 	        this.tenBit = source["tenBit"];
-	        this.hdrPassthrough = source["hdrPassthrough"];
 	        this.hdr2sdr = source["hdr2sdr"];
 	        this.autoCrop = source["autoCrop"];
-	        this.stripDv = source["stripDv"];
 	        this.audioBitrate = source["audioBitrate"];
 	        this.multiSub = source["multiSub"];
 	        this.extraArgs = source["extraArgs"];

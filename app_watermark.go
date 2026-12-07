@@ -244,43 +244,25 @@ func (a *App) buildWatermarkFilter(duration float64, srcHeight int) string {
 	return strings.Join(parts, ",")
 }
 
-func wmTonemapFilter(info *videoInfo, videoFile string) string {
-	primaries, transfer, matrix := hdrMetaOf(info, videoFile)
-	if transfer != "smpte2084" && transfer != "arib-std-b67" {
-		return ""
-	}
-	if primaries == "" || primaries == "unknown" {
-		primaries = "bt2020"
-	}
-	if matrix == "" || matrix == "unknown" {
-		matrix = "bt2020nc"
-	}
+func tonemapChain(primaries, transfer, matrix string) string {
 	return fmt.Sprintf(
-		"zscale=t=linear:npl=100:tin=%s:pin=%s:min=%s,format=gbrpf32le,zscale=p=bt709:t=bt709:m=bt709,format=yuv420p",
+		"zscale=tin=%s:pin=%s:min=%s:t=linear:p=bt709:npl=100,format=gbrpf32le,"+
+			"tonemap=tonemap=mobius:desat=0,"+
+			"zscale=tin=linear:pin=bt709:t=bt709:p=bt709:m=bt709:r=tv,format=yuv420p,"+
+			"sidedata=mode=delete:type=MASTERING_DISPLAY_METADATA,sidedata=mode=delete:type=CONTENT_LIGHT_LEVEL",
 		transfer, primaries, matrix)
 }
 
-func defaultTonemapFilter() string {
-	return "zscale=t=linear:npl=100:tin=smpte2084:pin=bt2020:min=bt2020nc,format=gbrpf32le,zscale=p=bt709:t=bt709:m=bt709,format=yuv420p"
-}
-
-func wmEffectiveTonemapFilter(info *videoInfo, videoFile string) string {
-	if tm := wmTonemapFilter(info, videoFile); tm != "" {
-		return tm
+func wmTonemapFilter(info *videoInfo, videoFile string) string {
+	if !isHDRSource(info, videoFile) {
+		return ""
 	}
-	if isHDRSource(info, videoFile) {
-		return defaultTonemapFilter()
-	}
-	return ""
-}
-
-func wmNeedsTonemap(info *videoInfo, videoFile string) bool {
-	return wmEffectiveTonemapFilter(info, videoFile) != ""
+	return tonemapChain(hdrTagsOf(info, videoFile))
 }
 
 func (a *App) buildWatermarkVF(info *videoInfo, videoFile string) string {
 	var parts []string
-	if tm := wmEffectiveTonemapFilter(info, videoFile); tm != "" {
+	if tm := wmTonemapFilter(info, videoFile); tm != "" {
 		a.log("info", "HDR→SDR")
 		parts = append(parts, tm)
 	}
@@ -350,7 +332,7 @@ func (a *App) buildWatermarkCmd(videoFile, outputPath, vf, title string, info *v
 	}
 
 	args = append(args, wmMasterEncArgs(info.FPS)...)
-	if wmNeedsTonemap(info, videoFile) {
+	if isHDRSource(info, videoFile) {
 		args = append(args, "-color_primaries", "bt709", "-color_trc", "bt709", "-colorspace", "bt709")
 	}
 	args = append(args, timestampRepairArgs(info)...)
@@ -372,7 +354,7 @@ func (a *App) buildWatermarkCmd(videoFile, outputPath, vf, title string, info *v
 
 	if web != nil {
 		args = append(args, webEncArgs(web)...)
-		if wmNeedsTonemap(info, videoFile) {
+		if isHDRSource(info, videoFile) {
 			args = append(args, "-color_primaries", "bt709", "-color_trc", "bt709", "-colorspace", "bt709")
 		}
 		args = append(args, timestampRepairArgs(info)...)

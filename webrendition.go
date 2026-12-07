@@ -150,11 +150,11 @@ func webSplitFilterEx(chain, inputLabel, srcLabel string, web *webSpec, extra st
 		graph = fmt.Sprintf("%s;[%s]split=2[vmaster][vweb]", chain, srcLabel)
 	}
 	var webChain []string
-	if extra = strings.TrimSpace(extra); extra != "" {
-		webChain = append(webChain, extra)
-	}
 	if web != nil && web.Width > 0 {
 		webChain = append(webChain, fmt.Sprintf("scale=%d:%d:flags=lanczos", web.Width, web.Height))
+	}
+	if extra = strings.TrimSpace(extra); extra != "" {
+		webChain = append(webChain, extra)
 	}
 	if len(webChain) == 0 {
 		webChain = append(webChain, "null")
