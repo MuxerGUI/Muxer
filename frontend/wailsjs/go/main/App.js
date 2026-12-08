@@ -130,6 +130,10 @@ export function GetQueue() {
   return window['go']['main']['App']['GetQueue']();
 }
 
+export function InstallUpdate(arg1) {
+  return window['go']['main']['App']['InstallUpdate'](arg1);
+}
+
 export function LoadSubtitle(arg1) {
   return window['go']['main']['App']['LoadSubtitle'](arg1);
 }

@@ -88,8 +88,7 @@ func dynAdOverlayStage(prevLabel, outLabel string, bumperIdx int, headPad, tailP
 	return strings.Join(parts, ";")
 }
 
-func dynAdBumperHDRFix(info *videoInfo, videoFile string) string {
-	primaries, transfer, matrix := hdrTagsOf(info, videoFile)
+func dynAdBumperHDRFix(primaries, transfer, matrix string) string {
 	return fmt.Sprintf("zscale=pin=bt709:tin=bt709:min=bt709:p=bt709:t=linear:npl=100,format=gbrpf32le,zscale=p=%s:t=%s:m=%s,format=yuv420p10le", primaries, transfer, matrix)
 }
 

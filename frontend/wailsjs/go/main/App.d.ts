@@ -66,6 +66,8 @@ export function GetFFmpegInfo():Promise<string>;
 
 export function GetQueue():Promise<Array<main.QueueTask>>;
 
+export function InstallUpdate(arg1:string):Promise<main.UpdateInstallResult>;
+
 export function LoadSubtitle(arg1:string):Promise<Array<main.SubtitleEntry>>;
 
 export function MergeSubtitles(arg1:string,arg2:string,arg3:string,arg4:number,arg5:string):Promise<boolean>;

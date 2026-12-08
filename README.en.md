@@ -65,7 +65,9 @@ The `模型说明.md` shipped with the drive bundle has the details.
 - **Subtitle offset** — shift the whole subtitle timeline, for both soft mux and burn-in
 - **Output containers** — MP4 / MKV
 - **Presets** — soft mux recommended, 4K high quality, 1080p standard, fast turnaround, dedicated GPU efficiency (H.265 · NVENC), and integrated GPU (Intel QSV), one click each
-- **HDR sources** — burn-in detects PQ / HLG / Dolby Vision sources on its own. By default HDR is kept and the color tags are written (BT.2020 with PQ or HLG); with "HDR→SDR" checked the picture is tone-mapped to BT.709, and QSV always converts to SDR. The web copy is always SDR. Dolby Vision is handled through its HDR10-compatible layer; Profile 5, which has none, cannot be rendered with correct colors
+- **HDR sources** — burn-in detects PQ / HLG / Dolby Vision sources on its own. By default HDR is kept, the output is always 10-bit, and the color tags are written (BT.2020 with PQ or HLG); with "HDR→SDR" checked the picture is tone-mapped to BT.709. H.264 (with any encoder), AMF, and QSV always convert to SDR. The web copy is always SDR. When HDR is kept, burned-in text subtitles, bitmap subtitles, and the on-screen watermark are mapped into HDR at a 203-nit reference white instead of landing at peak brightness
+- **Dolby Vision** — Profiles 7 and 8 are handled through their HDR10 / HLG compatible layer. Profile 5, which has none, is reconstructed with libplacebo and output as HDR10 or SDR (FFmpeg must include libplacebo with working Vulkan; otherwise the colors cannot be restored). Soft mux keeps the Dolby Vision configuration intact
+- **Output self-check** — after a burn-in the output's size, duration, and color tags are verified; a mismatch is logged and the source file is kept. The number of decode errors from the source is reported too (hardware decoding does not report every kind of damage)
 - **Advanced options** — 10-bit, HDR→SDR, audio bitrate, track selection and delay, loudness normalization, custom FFmpeg arguments
 - **Batch processing** — pairs videos with subtitles by filename, with multi-track subtitle support
 - **AI filename analysis** — parses a batch of video and subtitle filenames, works out episode numbers and likely pairings, and suggests clean output names. Large files missing a real extension get one from ffprobe first (extension only, original name untouched); only files that actually contain a video stream are probed, and hidden files or unfinished downloads are skipped
@@ -122,7 +124,7 @@ A burn-in watermark job that runs independently of the muxing pipeline (branding
 - **Frame capture** — export a JPG at a given timecode
 - **Metadata editing** — write title, date, and comment
 - **VMAF quality scoring** — quantitative comparison via VMAF, PSNR, and SSIM
-- **FFmpeg environment check** — reports version, GPU, and available encoders, plus a capability report that checks each filter and option the code actually relies on (libass, libfreetype, system fonts, `-filter_script`, libzimg, `tpad`, the dedup chain, libvmaf, faststart, `-fps_mode`, and the `-tune` presets on each NVENC encoder), noting what breaks if one is missing. The same check runs silently at startup and only speaks up on something fatal
+- **FFmpeg environment check** — reports version, GPU, and available encoders, plus a capability report that checks each filter and option the code actually relies on (libass, libfreetype, system fonts, `-filter_script`, libzimg, libplacebo, `tpad`, the dedup chain, libvmaf, faststart, `-fps_mode`, and the `-tune` presets on each NVENC encoder), noting what breaks if one is missing. The same check runs silently at startup and only speaks up on something fatal
 
 ### Subtitle editor
 
@@ -147,7 +149,7 @@ A burn-in watermark job that runs independently of the muxing pipeline (branding
 - WhisperX `python.exe` path, HTTP proxy, and **model directory** (browse to mount), with a one-click check
 - ffsubsync install guidance and a one-click check
 - Copy install commands with one click
-- Manual update check on the About tab: contacts GitHub Releases only when clicked, never on startup
+- Manual update check on the About tab: contacts GitHub Releases only when clicked, never on startup. When a newer version is found it can be downloaded and installed in place: if the program folder is writable, `Muxer.exe` is swapped and the app restarts (the old file is kept as `Muxer.exe.old` and removed on the next start); otherwise the installer is downloaded and launched. The download is verified against the size and SHA-256 published with the Release, and updating is refused while a job is running
 
 ### History
 

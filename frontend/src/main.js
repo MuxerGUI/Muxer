@@ -33,6 +33,7 @@ import {
   GetAIConfig, SaveAIConfig,
   GetAppInfo, GetBrandConfig, SaveBrandConfig, GetDiskUsage,
   CheckUpdate,
+  InstallUpdate,
 } from '../wailsjs/go/main/App.js'
 import { EventsOn, BrowserOpenURL } from '../wailsjs/runtime/runtime.js'
 
@@ -189,6 +190,10 @@ function bindWailsEvents() {
   })
   EventsOn('queue:update', (tasks) => { renderQueue(tasks || []) })
   EventsOn('queue:running', (v) => { _queueRunning = !!v; syncQueueButtons() })
+  EventsOn('update:progress', (data) => {
+    const status = document.getElementById('updateStatus')
+    if (status && _updateInstalling) status.textContent = `下载中 ${data?.pct || 0}%`
+  })
   EventsOn('log', e => {
     if (_wmProcessing) appendLogTo(document.getElementById('wmLogArea'), e.time, e.level, e.msg)
   })
@@ -482,9 +487,6 @@ window.applyPreset = function (name, silent = false) {
         const reason = gpuEncUnavailMsg('h264_nvenc')
         toast(`NVENC 编码器不可用：${reason}`, 'error')
         return
-      }
-      if (_lastScanResult?.isHdr) {
-        toast('检测到 HDR 片源，NVENC 硬压可能偏暗', 'warn')
       }
       setMode('hard')
       setFmt('mkv')
@@ -1759,7 +1761,43 @@ window.checkUpdate = async function () {
     e.preventDefault()
     window.openLink(info.url || '')
   }
-  status.replaceChildren(document.createTextNode(text + ' · '), link)
+  const nodes = [document.createTextNode(text + ' · ')]
+  if (info.hasUpdate && !info.error) {
+    const install = document.createElement('a')
+    install.href = '#'
+    install.textContent = '下载并安装'
+    install.onclick = (e) => {
+      e.preventDefault()
+      installUpdate(info.latest)
+    }
+    nodes.push(install, document.createTextNode(' · '))
+  }
+  nodes.push(link)
+  status.replaceChildren(...nodes)
+}
+
+let _updateInstalling = false
+
+async function installUpdate(version) {
+  const btn = document.getElementById('updateCheckBtn')
+  const status = document.getElementById('updateStatus')
+  if (_updateInstalling || !status) return
+  _updateInstalling = true
+  if (btn) btn.disabled = true
+  status.textContent = '下载中 0%'
+  let res
+  try {
+    res = await InstallUpdate(version)
+  } catch (e) {
+    res = { ok: false, error: String(e) }
+  }
+  _updateInstalling = false
+  if (btn) btn.disabled = false
+  if (!res.ok) {
+    status.textContent = '更新失败: ' + (res.error || '未知错误')
+    return
+  }
+  status.textContent = res.error || (res.mode === 'installer' ? '安装包已启动' : '正在重新启动')
 }
 
 async function loadBrandConfig() {

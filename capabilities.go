@@ -157,6 +157,11 @@ func (a *App) CheckCapabilities() []CapabilityCheck {
 	add("HDR 色调映射（libzimg）", ok, false, miss(ok, m),
 		"缺失则 HDR 片源无法转 SDR。注意后果不是「跳过」而是成品颜色发灰发暗")
 
+	placebo := libplaceboUsable()
+	add("杜比视界 Profile 5（libplacebo）", placebo, false,
+		boolText(placebo, "可用", "当前 FFmpeg 未包含 libplacebo 或 Vulkan 初始化失败"),
+		"缺失则 Profile 5 片源硬压后色彩无法还原（偏绿偏紫）")
+
 	ok, m = hasFilters("tpad", "adelay", "apad", "amix", "overlay", "trim", "split")
 	add("厂标独立片段", ok, false, miss(ok, m),
 		"缺失则无法把厂标片段接在正片前后")

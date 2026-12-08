@@ -40,6 +40,8 @@ type App struct {
 	processing atomic.Bool
 
 	keepSourceFlag atomic.Bool
+	decodeErrs     atomic.Int64
+	logSink        func(level, msg string)
 
 	queueMu         sync.Mutex
 	queue           []*QueueTask
@@ -70,6 +72,7 @@ func NewApp() *App {
 
 func (a *App) startup(ctx context.Context) {
 	a.ctx = ctx
+	go cleanupOldExecutable()
 	if a.queueRestoreMsg != "" {
 		a.log("info", a.queueRestoreMsg)
 		a.queueRestoreMsg = ""
@@ -98,6 +101,9 @@ func (a *App) emit(event string, data interface{}) {
 }
 
 func (a *App) log(level, msg string) {
+	if a.logSink != nil {
+		a.logSink(level, msg)
+	}
 	a.emit("log", map[string]string{
 		"time":  time.Now().Format("15:04:05"),
 		"level": level,
@@ -352,7 +358,7 @@ func (a *App) ScanDirectory(inputDir string) *ScanResult {
 				if sdList, ok := stream["side_data_list"].([]interface{}); ok {
 					for _, sd := range sdList {
 						if sdMap, ok := sd.(map[string]interface{}); ok {
-							if sdType, ok := sdMap["side_data_type"].(string); ok && sdType == "DOVI" {
+							if sdType, ok := sdMap["side_data_type"].(string); ok && strings.Contains(sdType, "DOVI") {
 								result.IsDV = true
 								if dvP, ok := sdMap["dv_profile"].(float64); ok {
 									result.DVProfile = int(dvP)
@@ -753,7 +759,7 @@ func (a *App) repairUnfinalizedOutput(outputPath string) (string, bool) {
 	return outputPath, true
 }
 
-func (a *App) finalizeSuccessfulOutput(outputPath string, info *videoInfo, opts ProcessOptions) {
+func (a *App) finalizeSuccessfulOutput(outputPath, videoFile string, info *videoInfo, opts ProcessOptions) {
 	if opts.Hardsub {
 		if frozen := detectFrozenOutput(outputPath, info.Duration, opts.DynAdHeadPad); frozen {
 			a.keepSourceFlag.Store(true)
@@ -764,9 +770,29 @@ func (a *App) finalizeSuccessfulOutput(outputPath string, info *videoInfo, opts 
 		a.keepSourceFlag.Store(true)
 		a.log("warn", "输出校验未通过: "+why+"，保留源文件")
 	}
+	if opts.Hardsub {
+		plan := planHDR(info, videoFile, opts.Encoder, opts.Codec, opts.HDR2SDR)
+		if why := outputColorMismatch(outputPath, plan.primaries, plan.transfer, plan.space); why != "" {
+			a.keepSourceFlag.Store(true)
+			a.log("warn", "成品"+why+"，保留源文件")
+		}
+		if opts.web != nil && plan.source {
+			if why := outputColorMismatch(opts.web.Path, "bt709", "bt709", "bt709"); why != "" {
+				a.keepSourceFlag.Store(true)
+				a.log("warn", "在线版"+why+"，保留源文件")
+			}
+		}
+	}
+	a.reportDecodeErrors()
 }
 
-func (a *App) acceptTailExitOutput(outputPath string, info *videoInfo, opts ProcessOptions) string {
+func (a *App) reportDecodeErrors() {
+	if n := a.decodeErrs.Swap(0); n > 0 {
+		a.log("warn", fmt.Sprintf("源片损坏：解码报错 %d 条", n))
+	}
+}
+
+func (a *App) acceptTailExitOutput(outputPath, videoFile string, info *videoInfo, opts ProcessOptions) string {
 	if fixed, ok := a.repairUnfinalizedOutput(outputPath); ok {
 		outputPath = fixed
 		a.log("info", "重封装修复索引")
@@ -775,7 +801,7 @@ func (a *App) acceptTailExitOutput(outputPath string, info *videoInfo, opts Proc
 		a.log("warn", "成品未收尾，重封装失败，保留源文件")
 		return outputPath
 	}
-	a.finalizeSuccessfulOutput(outputPath, info, opts)
+	a.finalizeSuccessfulOutput(outputPath, videoFile, info, opts)
 	return outputPath
 }
 
@@ -1241,7 +1267,7 @@ func (a *App) processPair(videoFile string, subtitleFiles []string, opts Process
 		expectDuration := info.Duration + opts.DynAdHeadPad + opts.DynAdTailPad
 		if ok, reason := isAcceptableTailExit(outputPath, expectDuration, errMsg); ok {
 			a.log("warn", "收尾非 0，输出完整: "+reason)
-			outputPath = a.acceptTailExitOutput(outputPath, info, opts)
+			outputPath = a.acceptTailExitOutput(outputPath, videoFile, info, opts)
 			a.finalizeWebOutput(opts.WebVersion, webPath, expectDuration)
 			a.log("ok", "成功 "+friendlyDuration(elapsed))
 			a.emitHistory(filepath.Base(originalVideoFile), historyMode, friendlyDuration(elapsed), true)
@@ -1261,7 +1287,7 @@ func (a *App) processPair(videoFile string, subtitleFiles []string, opts Process
 				errMsg, err = a.runWithProgress(retryCmd, expectDuration)
 				elapsed = time.Since(start).Seconds()
 				if err == nil {
-					a.finalizeSuccessfulOutput(outputPath, info, opts)
+					a.finalizeSuccessfulOutput(outputPath, videoFile, info, opts)
 					a.finalizeWebOutput(opts.WebVersion, webPath, expectDuration)
 					a.log("ok", "重试成功 "+friendlyDuration(elapsed))
 					a.emitHistory(filepath.Base(originalVideoFile), historyMode, friendlyDuration(elapsed), true)
@@ -1269,7 +1295,7 @@ func (a *App) processPair(videoFile string, subtitleFiles []string, opts Process
 				}
 				if ok, reason := isAcceptableTailExit(outputPath, expectDuration, errMsg); ok {
 					a.log("warn", "收尾非 0，输出完整: "+reason)
-					outputPath = a.acceptTailExitOutput(outputPath, info, opts)
+					outputPath = a.acceptTailExitOutput(outputPath, videoFile, info, opts)
 					a.finalizeWebOutput(opts.WebVersion, webPath, expectDuration)
 					a.log("ok", "成功 "+friendlyDuration(elapsed))
 					a.emitHistory(filepath.Base(originalVideoFile), historyMode, friendlyDuration(elapsed), true)
@@ -1315,7 +1341,7 @@ func (a *App) processPair(videoFile string, subtitleFiles []string, opts Process
 		return false
 	}
 
-	a.finalizeSuccessfulOutput(outputPath, info, opts)
+	a.finalizeSuccessfulOutput(outputPath, videoFile, info, opts)
 
 	a.finalizeWebOutput(opts.WebVersion, webPath, info.Duration+opts.DynAdHeadPad+opts.DynAdTailPad)
 	a.log("ok", "成功 "+friendlyDuration(elapsed))
@@ -1464,6 +1490,7 @@ func (a *App) buildSoftMuxCmd(videoFile string, subtitleFiles []string, outputPa
 	if detectDolbyVision(videoFile) {
 		a.log("info", "杜比视界：copy 模式原样保留")
 	}
+	dvArgs := dvCopyArgs(videoFile, outputPath)
 
 	abr := opts.AudioBitrate
 	if abr == "" {
@@ -1555,6 +1582,7 @@ func (a *App) buildSoftMuxCmd(videoFile string, subtitleFiles []string, outputPa
 	if bitmapSub {
 		args = append(args, "-avoid_negative_ts", "make_zero")
 	}
+	args = append(args, dvArgs...)
 	args = append(args, mp4FaststartArgs(outputPath)...)
 	args = append(args, outputPath)
 	cmd := exec.Command(args[0], args[1:]...)
@@ -1658,10 +1686,28 @@ func (a *App) buildHardsubCmd(videoFile, subtitleFile, outputPath string, opts P
 		}
 	}
 
+	plan := planHDR(info, videoFile, opts.Encoder, opts.Codec, opts.HDR2SDR)
+	hdrPass := plan.pass
+	subWhite, textWhite := "&H00FFFFFF", "white"
+	if hdrPass {
+		subWhite, textWhite = hdrSubWhite(plan.transfer)
+		if !isBitmapSub {
+			if mapped, merr := prepareHDRSubtitle(subtitleFile, plan.transfer); merr == nil {
+				if tempFile != "" {
+					os.Remove(tempFile)
+				}
+				subtitleFile = mapped
+				tempFile = mapped
+			} else {
+				a.log("warn", "字幕亮度适配失败: "+merr.Error())
+			}
+		}
+	}
+
 	var subFilter string
 	if !isBitmapSub {
 		safeName := "'" + escapeFFmpegPath(filepath.Base(subtitleFile)) + "'"
-		subFilter = "subtitles=" + safeName + ":force_style='FontName=Microsoft YaHei,FontSize=16,PrimaryColour=&H00FFFFFF,OutlineColour=&H40000000,Outline=1,Shadow=0,MarginV=20,BorderStyle=1'"
+		subFilter = "subtitles=" + safeName + ":force_style='FontName=Microsoft YaHei,FontSize=16,PrimaryColour=" + subWhite + ",OutlineColour=&H40000000,Outline=1,Shadow=0,MarginV=20,BorderStyle=1'"
 		if subExt == ".ass" || subExt == ".ssa" {
 			subFilter = "ass=" + safeName + assFontsDirOpt()
 		}
@@ -1685,22 +1731,16 @@ func (a *App) buildHardsubCmd(videoFile, subtitleFile, outputPath string, opts P
 		}
 	}
 
-	hdrSource := isHDRSource(info, videoFile)
-	needHDR2SDR := hdrSource && (opts.HDR2SDR || opts.Encoder == "qsv")
-	hdrPass := hdrSource && !needHDR2SDR
-	if hdrSource {
-		label := "HDR"
-		if detectDolbyVision(videoFile) {
-			label = "杜比视界"
-		}
-		if needHDR2SDR {
-			a.log("info", label+" → SDR")
-		} else {
-			a.log("info", label+" → HDR 透传")
-		}
-	}
+	a.logHDRPlan(plan, hdrForcedSDRReason(opts.Encoder, opts.Codec))
+	hdrSource := plan.source
+	needHDR2SDR := plan.toSDR
 	qsvHDR := needHDR2SDR && opts.Encoder == "qsv"
 
+	hdrPre := plan.preFilter(info, videoFile)
+	if plan.reshape && hdrPre != "" {
+		preSubParts = append(preSubParts, hdrPre)
+		hdrPre = ""
+	}
 	if opts.ScaleHeight > 0 {
 		if isBitmapSub {
 			postSubParts = append(postSubParts, fmt.Sprintf("scale=-2:%d", opts.ScaleHeight))
@@ -1708,8 +1748,11 @@ func (a *App) buildHardsubCmd(videoFile, subtitleFile, outputPath string, opts P
 			preSubParts = append(preSubParts, fmt.Sprintf("scale=-2:%d", opts.ScaleHeight))
 		}
 	}
-	if needHDR2SDR {
-		preSubParts = append(preSubParts, wmTonemapFilter(info, videoFile))
+	if hdrPre != "" {
+		preSubParts = append(preSubParts, hdrPre)
+	}
+	if hdrPass {
+		preSubParts = append(preSubParts, colorTagFilter(plan.primaries, plan.transfer, plan.space))
 	}
 
 	if wmText := brandURL(); wmText != "" && info != nil && info.Duration > 30 {
@@ -1735,8 +1778,8 @@ func (a *App) buildHardsubCmd(videoFile, subtitleFile, outputPath string, opts P
 			wmStart := segStart + float64(rand.Intn(int(segEnd-segStart)+1))
 			wmEnd := wmStart + wmDuration
 			a.log("info", fmt.Sprintf("水印 %d/%d %s-%s", i+1, wmCount, friendlyDuration(wmStart), friendlyDuration(wmEnd)))
-			drawtext := fmt.Sprintf("drawtext=text='%s':fontcolor=white@0.48:fontsize=%d:x=w-tw-42:y=36:shadowcolor=black@0.35:shadowx=1:shadowy=1:enable='between(t\\,%.1f\\,%.1f)'%s",
-				wmEsc, wmSize, wmStart, wmEnd, wmFont)
+			drawtext := fmt.Sprintf("drawtext=text='%s':fontcolor=%s@0.48:fontsize=%d:x=w-tw-42:y=36:shadowcolor=black@0.35:shadowx=1:shadowy=1:enable='between(t\\,%.1f\\,%.1f)'%s",
+				wmEsc, textWhite, wmSize, wmStart, wmEnd, wmFont)
 			postSubParts = append(postSubParts, drawtext)
 		}
 	}
@@ -1747,7 +1790,8 @@ func (a *App) buildHardsubCmd(videoFile, subtitleFile, outputPath string, opts P
 		}
 	}
 
-	if opts.Encoder == "nvenc" && opts.Codec == "h265" {
+	nvencTenBit := opts.Encoder == "nvenc" && (opts.Codec == "h265" || (opts.Codec == "av1" && hdrPass))
+	if nvencTenBit {
 		postSubParts = append(postSubParts, "format=p010le")
 	} else if opts.Encoder == "nvenc" || opts.Encoder == "amf" {
 		postSubParts = append(postSubParts, "format=yuv420p")
@@ -1759,12 +1803,7 @@ func (a *App) buildHardsubCmd(videoFile, subtitleFile, outputPath string, opts P
 		}
 	}
 
-	outPrimaries, outTransfer, outSpace := "", "", ""
-	if hdrPass {
-		outPrimaries, outTransfer, outSpace = hdrTagsOf(info, videoFile)
-	} else if needHDR2SDR {
-		outPrimaries, outTransfer, outSpace = "bt709", "bt709", "bt709"
-	}
+	outPrimaries, outTransfer, outSpace := plan.primaries, plan.transfer, plan.space
 	if outPrimaries != "" {
 		postSubParts = append(postSubParts, colorTagFilter(outPrimaries, outTransfer, outSpace))
 	}
@@ -1779,8 +1818,12 @@ func (a *App) buildHardsubCmd(videoFile, subtitleFile, outputPath string, opts P
 	if useBumper {
 		bumperIdx = dynAdBumperIndex(opts, isBitmapSub, subEmbedded)
 		if hdrPass {
-			bumperFix = dynAdBumperHDRFix(info, videoFile)
+			bumperFix = dynAdBumperHDRFix(outPrimaries, outTransfer, outSpace)
 		}
+	}
+	subOverlay := "overlay"
+	if hdrPass {
+		subOverlay = "overlay=format=yuv420p10"
 	}
 
 	baseLabel := "vout"
@@ -1796,15 +1839,22 @@ func (a *App) buildHardsubCmd(videoFile, subtitleFile, outputPath string, opts P
 		if subEmbedded {
 			subRef = "[0:s:0]"
 		}
+		subPrep := ""
+		if hdrPass {
+			if lut := hdrSubLUTPath(plan.transfer); lut != "" {
+				subPrep = subRef + "lut3d=file='" + escapeFFmpegPath(lut) + "'[_subhdr];"
+				subRef = "[_subhdr]"
+			}
+		}
 		switch {
 		case pre != "" && post != "":
-			filterComplex = fmt.Sprintf("[0:v]%s[_pre];[_pre]%soverlay[_ovr];[_ovr]%s[%s]", pre, subRef, post, baseLabel)
+			filterComplex = fmt.Sprintf("%s[0:v]%s[_pre];[_pre]%s%s[_ovr];[_ovr]%s[%s]", subPrep, pre, subRef, subOverlay, post, baseLabel)
 		case pre != "":
-			filterComplex = fmt.Sprintf("[0:v]%s[_pre];[_pre]%soverlay[%s]", pre, subRef, baseLabel)
+			filterComplex = fmt.Sprintf("%s[0:v]%s[_pre];[_pre]%s%s[%s]", subPrep, pre, subRef, subOverlay, baseLabel)
 		case post != "":
-			filterComplex = fmt.Sprintf("[0:v]%soverlay[_ovr];[_ovr]%s[%s]", subRef, post, baseLabel)
+			filterComplex = fmt.Sprintf("%s[0:v]%s%s[_ovr];[_ovr]%s[%s]", subPrep, subRef, subOverlay, post, baseLabel)
 		default:
-			filterComplex = fmt.Sprintf("[0:v]%soverlay[%s]", subRef, baseLabel)
+			filterComplex = fmt.Sprintf("%s[0:v]%s%s[%s]", subPrep, subRef, subOverlay, baseLabel)
 		}
 	} else {
 		allParts := append(preSubParts, subFilter)
@@ -1820,13 +1870,12 @@ func (a *App) buildHardsubCmd(videoFile, subtitleFile, outputPath string, opts P
 			filterComplex = fmt.Sprintf("[%s]%s[%s]", videoStreamLabel(info), vf, baseLabel)
 			vf = ""
 		}
-		tenBitOut := (opts.Encoder == "nvenc" && opts.Codec == "h265") || (opts.TenBit && opts.Encoder != "nvenc" && opts.Encoder != "amf")
-		stage := dynAdOverlayStage("["+baseLabel+"]", "vout", bumperIdx, opts.DynAdHeadPad, opts.DynAdTailPad, contentDur, outputHeightOf(opts.ScaleHeight, info), bumperFix, hdrPass && tenBitOut)
+		stage := dynAdOverlayStage("["+baseLabel+"]", "vout", bumperIdx, opts.DynAdHeadPad, opts.DynAdTailPad, contentDur, outputHeightOf(opts.ScaleHeight, info), bumperFix, hdrPass)
 		filterComplex += ";" + stage
 	}
 	webTonemap := ""
 	if opts.web != nil && hdrPass {
-		webTonemap = wmTonemapFilter(info, videoFile)
+		webTonemap = plan.webFilter()
 		a.log("info", "在线版 HDR→SDR")
 	}
 	if opts.web != nil {
@@ -1913,7 +1962,7 @@ func (a *App) buildHardsubCmd(videoFile, subtitleFile, outputPath string, opts P
 			"-rc-lookahead", "32",
 			"-preset", nvencPreset(opts.Preset),
 		)
-		if isH265 {
+		if nvencTenBit {
 			encArgs = append(encArgs, "-pix_fmt", "p010le")
 		}
 	case "amf":
@@ -1998,14 +2047,14 @@ func (a *App) buildHardsubCmd(videoFile, subtitleFile, outputPath string, opts P
 		args = append(args, "-c:a", "copy")
 	}
 
-	if opts.TenBit && !qsvHDR && opts.Encoder != "nvenc" && opts.Encoder != "amf" {
+	if ((opts.TenBit && !qsvHDR) || hdrPass) && opts.Encoder != "nvenc" && opts.Encoder != "amf" {
 		args = append(args, "-pix_fmt", "yuv420p10le")
 	}
 
 	if outPrimaries != "" {
 		args = append(args, "-color_primaries", outPrimaries, "-color_trc", outTransfer, "-colorspace", outSpace)
 	}
-	if hdrPass && isH265 && opts.Encoder == "cpu" && outPrimaries == "bt2020" {
+	if hdrPass && isH265 && opts.Encoder != "nvenc" && outPrimaries == "bt2020" {
 		args = append(args, "-x265-params",
 			fmt.Sprintf("hdr-opt=1:repeat-headers=1:colorprim=%s:transfer=%s:colormatrix=%s", outPrimaries, outTransfer, outSpace))
 	}
@@ -3677,12 +3726,13 @@ func (a *App) preRemuxIfNeeded(videoFile string, info *videoInfo) string {
 	tmpPath := filepath.Join(filepath.Dir(videoFile),
 		strings.TrimSuffix(filepath.Base(videoFile), ext)+".muxer-remux"+ext)
 
-	cmd := exec.Command("ffmpeg", "-y", "-hide_banner", "-loglevel", "error",
+	remuxArgs := []string{"-y", "-hide_banner", "-loglevel", "error",
 		"-i", videoFile,
 		"-c", "copy",
 		"-fflags", "+genpts",
-		"-map", "0",
-		tmpPath)
+		"-map", "0"}
+	remuxArgs = append(remuxArgs, dvCopyArgs(videoFile, tmpPath)...)
+	cmd := exec.Command("ffmpeg", append(remuxArgs, tmpPath)...)
 	hideWindow(cmd)
 
 	a.cmdLock.Lock()
@@ -3732,8 +3782,9 @@ func (a *App) premuxBitmapSubWithVideo(videoFile, subtitleFile string, info *vid
 		"-map", "0:v:0", "-map", "0:a?", "-map", "1:s:0",
 		"-c", "copy",
 		"-avoid_negative_ts", "make_zero",
-		tmpPath,
 	)
+	args = append(args, dvCopyArgs(videoFile, tmpPath)...)
+	args = append(args, tmpPath)
 	cmd := exec.Command("ffmpeg", args...)
 	hideWindow(cmd)
 	var stderrBuf strings.Builder
@@ -4843,6 +4894,8 @@ func (a *App) runWithProgress(cmd *exec.Cmd, totalDuration float64) (string, err
 	var stderrTail []string
 	stderrDropped := 0
 	lastPct := -1
+	var decodeCount decodeErrorCounter
+	a.decodeErrs.Store(0)
 
 	done := make(chan struct{})
 	go func() {
@@ -4874,6 +4927,7 @@ func (a *App) runWithProgress(cmd *exec.Cmd, totalDuration float64) (string, err
 				lastProgressLine = line
 				stderrMu.Unlock()
 			} else {
+				decodeCount.feed(line)
 				stderrMu.Lock()
 				if stderrBuf.Len() < stderrHeadLimit {
 					stderrBuf.WriteString(line + "\n")
@@ -4915,6 +4969,7 @@ func (a *App) runWithProgress(cmd *exec.Cmd, totalDuration float64) (string, err
 
 	waitErr := cmd.Wait()
 	<-done
+	a.decodeErrs.Store(decodeCount.n)
 
 	if waitErr == nil && totalDuration > 0 && a.ctx != nil {
 		a.emit("progress", map[string]interface{}{"pct": 100, "speed": ""})
@@ -4968,6 +5023,7 @@ func isMuxerTempArtifact(name string) bool {
 		strings.Contains(name, ".muxer-remux.") ||
 		strings.Contains(name, ".muxer-shift.") ||
 		strings.Contains(name, ".muxer-fix.") ||
+		strings.Contains(name, ".muxer-hdr.") ||
 		strings.Contains(name, ".muxer-pgsmix.")
 }
 

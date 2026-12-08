@@ -1,6 +1,7 @@
 package main
 
 import (
+	"encoding/json"
 	"fmt"
 	"os"
 	"os/exec"
@@ -93,6 +94,8 @@ func detectHDRMetaUncached(videoFile string) (primaries, transfer, space string)
 type streamSideData struct {
 	isDV      bool
 	hasHDRTag bool
+	dvProfile int
+	codecTag  string
 }
 
 func probeSideData(videoFile string) streamSideData {
@@ -105,11 +108,13 @@ func probeSideDataUncached(videoFile string) streamSideData {
 	cmd := exec.Command("ffprobe", "-v", "error",
 		"-select_streams", "v:0",
 		"-show_streams",
+		"-show_frames",
+		"-read_intervals", "%+#1",
 		"-of", "json",
 		videoFile)
 	hideWindow(cmd)
 	out, err := cmd.Output()
-	if err != nil {
+	if err != nil && len(out) == 0 {
 		return streamSideData{}
 	}
 	lower := strings.ToLower(string(out))
@@ -125,7 +130,63 @@ func probeSideDataUncached(videoFile string) streamSideData {
 		strings.Contains(lower, "content light level metadata") {
 		sd.hasHDRTag = true
 	}
+	var doc struct {
+		Streams []struct {
+			CodecTag string `json:"codec_tag_string"`
+			SideData []struct {
+				Type    string `json:"side_data_type"`
+				Profile int    `json:"dv_profile"`
+			} `json:"side_data_list"`
+		} `json:"streams"`
+		Frames []struct {
+			SideData []struct {
+				Type        string `json:"side_data_type"`
+				RPUProfile  *int   `json:"vdr_rpu_profile"`
+				BLFullRange int    `json:"bl_video_full_range_flag"`
+			} `json:"side_data_list"`
+		} `json:"frames"`
+	}
+	if json.Unmarshal(out, &doc) != nil {
+		return sd
+	}
+	for _, st := range doc.Streams {
+		sd.codecTag = strings.ToLower(st.CodecTag)
+		for _, d := range st.SideData {
+			if strings.Contains(strings.ToLower(d.Type), "dovi") {
+				sd.isDV = true
+				sd.dvProfile = d.Profile
+			}
+		}
+	}
+	for _, fr := range doc.Frames {
+		for _, d := range fr.SideData {
+			if d.RPUProfile == nil || !strings.Contains(d.Type, "Dolby Vision") {
+				continue
+			}
+			sd.isDV = true
+			if sd.dvProfile == 0 && *d.RPUProfile == 0 && d.BLFullRange == 1 {
+				sd.dvProfile = 5
+			}
+		}
+	}
 	return sd
+}
+
+func dvCopyArgs(videoFile, outputPath string) []string {
+	sd := probeSideData(videoFile)
+	if !sd.isDV {
+		return nil
+	}
+	switch strings.ToLower(filepath.Ext(outputPath)) {
+	case ".mp4", ".m4v", ".mov":
+		return []string{"-strict", "unofficial"}
+	case ".mkv":
+		plain := map[string]string{"dvh1": "hvc1", "dvhe": "hev1", "dva1": "avc1", "dvav": "avc3", "dav1": "av01"}
+		if tag, ok := plain[sd.codecTag]; ok {
+			return []string{"-tag:v:0", tag}
+		}
+	}
+	return nil
 }
 
 func detectDolbyVision(videoFile string) bool {

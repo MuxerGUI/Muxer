@@ -668,6 +668,22 @@ export namespace main {
 	        this.cached = source["cached"];
 	    }
 	}
+	export class UpdateInstallResult {
+	    ok: boolean;
+	    mode: string;
+	    error: string;
+	
+	    static createFrom(source: any = {}) {
+	        return new UpdateInstallResult(source);
+	    }
+	
+	    constructor(source: any = {}) {
+	        if ('string' === typeof source) source = JSON.parse(source);
+	        this.ok = source["ok"];
+	        this.mode = source["mode"];
+	        this.error = source["error"];
+	    }
+	}
 	export class VMAFResult {
 	    vmaf: number;
 	    psnr: number;

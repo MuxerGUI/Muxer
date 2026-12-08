@@ -249,21 +249,15 @@ func tonemapChain(primaries, transfer, matrix string) string {
 		"zscale=tin=%s:pin=%s:min=%s:t=linear:p=bt709:npl=100,format=gbrpf32le,"+
 			"tonemap=tonemap=mobius:desat=0,"+
 			"zscale=tin=linear:pin=bt709:t=bt709:p=bt709:m=bt709:r=tv,format=yuv420p,"+
-			"sidedata=mode=delete:type=MASTERING_DISPLAY_METADATA,sidedata=mode=delete:type=CONTENT_LIGHT_LEVEL",
+			stripHDRMetaFilter,
 		transfer, primaries, matrix)
-}
-
-func wmTonemapFilter(info *videoInfo, videoFile string) string {
-	if !isHDRSource(info, videoFile) {
-		return ""
-	}
-	return tonemapChain(hdrTagsOf(info, videoFile))
 }
 
 func (a *App) buildWatermarkVF(info *videoInfo, videoFile string) string {
 	var parts []string
-	if tm := wmTonemapFilter(info, videoFile); tm != "" {
-		a.log("info", "HDR→SDR")
+	plan := planHDR(info, videoFile, "nvenc", "h264", true)
+	if tm := plan.preFilter(info, videoFile); tm != "" {
+		a.logHDRPlan(plan, "")
 		parts = append(parts, tm)
 	}
 	if wm := a.buildWatermarkFilter(info.Duration, info.Height); wm != "" {
@@ -1053,6 +1047,18 @@ func (a *App) processWatermarkOne(videoFile string, opts WatermarkOptions) bool 
 	}
 
 	a.emitHistory(filepath.Base(videoFile), "水印/"+strings.ToUpper(strings.TrimPrefix(outExt, ".")), friendlyDuration(elapsed), true)
+	a.reportDecodeErrors()
+
+	colorWhy := ""
+	if plan := planHDR(info, videoFile, "nvenc", "h264", true); plan.source {
+		if why := outputColorMismatch(outputPath, plan.primaries, plan.transfer, plan.space); why != "" {
+			colorWhy = "成品" + why
+		} else if webPath != "" {
+			if why := outputColorMismatch(webPath, plan.primaries, plan.transfer, plan.space); why != "" {
+				colorWhy = "在线版" + why
+			}
+		}
+	}
 
 	if keepSource {
 		a.log("warn", "成品未收尾，保留源文件: "+filepath.Base(videoFile))
@@ -1062,6 +1068,8 @@ func (a *App) processWatermarkOne(videoFile string, opts WatermarkOptions) bool 
 		a.log("warn", "输出校验异常，保留源文件: "+filepath.Base(videoFile))
 	} else if opts.WebVersion && !webOutputUsable(webPath, info.Duration) {
 		a.log("warn", "在线版异常，保留源文件: "+filepath.Base(videoFile))
+	} else if colorWhy != "" {
+		a.log("warn", colorWhy+"，保留源文件: "+filepath.Base(videoFile))
 	} else {
 		if err := os.Remove(videoFile); err != nil {
 			a.log("warn", "删除源文件失败: "+err.Error())
