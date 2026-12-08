@@ -183,7 +183,7 @@ func dynAdPadOtherAudio(info *videoInfo, audioTrackIndex int, mainChain string) 
 
 func writeDynAdBumper() (string, float64, error) {
 	if len(dynAdBumperMP4) == 0 {
-		return "", 0, fmt.Errorf("未内置厂标片段")
+		return "", 0, errTr("未内置厂标片段")
 	}
 	p := filepath.Join(os.TempDir(), fmt.Sprintf("muxer-dynad-bumper-%d.mp4", time.Now().UnixNano()))
 	if err := os.WriteFile(p, dynAdBumperMP4, 0644); err != nil {
@@ -192,7 +192,7 @@ func writeDynAdBumper() (string, float64, error) {
 	info, err := getVideoInfo(p)
 	if err != nil || info == nil || info.Duration <= 0 {
 		os.Remove(p)
-		return "", 0, fmt.Errorf("无法读取厂标片段时长")
+		return "", 0, errTr("无法读取厂标片段时长")
 	}
 	return p, info.Duration, nil
 }

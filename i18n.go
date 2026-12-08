@@ -6,6 +6,7 @@ import (
 	"os"
 	"path/filepath"
 	"strings"
+	"sync/atomic"
 
 	_ "embed"
 )
@@ -21,6 +22,8 @@ var (
 	localeEN map[string]string
 )
 
+var activeUILang atomic.Value
+
 func init() {
 	_ = json.Unmarshal(localeTWJSON, &localeTW)
 	_ = json.Unmarshal(localeENJSON, &localeEN)
@@ -30,6 +33,48 @@ func init() {
 	if localeEN == nil {
 		localeEN = map[string]string{}
 	}
+	activeUILang.Store("zh-CN")
+}
+
+func activeLang() string {
+	if v, ok := activeUILang.Load().(string); ok && v != "" {
+		return v
+	}
+	return "zh-CN"
+}
+
+func lookup(table map[string]string, msg string) (string, bool) {
+	if v, ok := table[msg]; ok && v != "" {
+		return v, true
+	}
+	if i := strings.IndexFunc(msg, func(r rune) bool { return r != ' ' }); i > 0 {
+		if v, ok := table[msg[i:]]; ok && v != "" {
+			return msg[:i] + v, true
+		}
+	}
+	return "", false
+}
+
+func trStatic(msg string) string {
+	if msg == "" || activeLang() == "zh-CN" {
+		return msg
+	}
+	table := localeEN
+	if activeLang() == "zh-TW" {
+		table = localeTW
+	}
+	if v, ok := lookup(table, msg); ok {
+		return v
+	}
+	return msg
+}
+
+func trfStatic(format string, args ...any) string {
+	return fmt.Sprintf(trStatic(format), args...)
+}
+
+func errTr(format string, args ...any) error {
+	return fmt.Errorf(trStatic(format), args...)
 }
 
 func normalizeLang(lang string) string {
@@ -77,6 +122,7 @@ func (a *App) GetLanguage() string {
 func (a *App) SetLanguage(lang string) {
 	lang = normalizeLang(lang)
 	a.uiLang.Store(lang)
+	activeUILang.Store(lang)
 	p := languagePath()
 	if p == "" {
 		return
@@ -93,13 +139,8 @@ func (a *App) tr(msg string) string {
 	if a.language() == "zh-TW" {
 		table = localeTW
 	}
-	if v, ok := table[msg]; ok && v != "" {
+	if v, ok := lookup(table, msg); ok {
 		return v
-	}
-	if i := strings.IndexFunc(msg, func(r rune) bool { return r != ' ' }); i > 0 {
-		if v, ok := table[msg[i:]]; ok && v != "" {
-			return msg[:i] + v
-		}
 	}
 	return msg
 }

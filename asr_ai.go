@@ -311,16 +311,16 @@ func asrParseKeyedCorrection(content string, n int) ([]string, error) {
 	content = stripMarkdownFence(content)
 	var m map[string]string
 	if err := json.Unmarshal([]byte(content), &m); err != nil {
-		return nil, fmt.Errorf("结果格式异常，正在重试")
+		return nil, errTr("结果格式异常，正在重试")
 	}
 	if len(m) != n {
-		return nil, fmt.Errorf("修正结果数量异常（期望 %d，实际 %d），正在重试", n, len(m))
+		return nil, errTr("修正结果数量异常（期望 %d，实际 %d），正在重试", n, len(m))
 	}
 	out := make([]string, n)
 	for i := 0; i < n; i++ {
 		v, ok := m[strconv.Itoa(i+1)]
 		if !ok {
-			return nil, fmt.Errorf("修正结果缺少第 %d 行，正在重试", i+1)
+			return nil, errTr("修正结果缺少第 %d 行，正在重试", i+1)
 		}
 		out[i] = strings.TrimSpace(v)
 	}

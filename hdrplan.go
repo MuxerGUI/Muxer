@@ -168,7 +168,7 @@ func outputColorMismatch(outputPath, primaries, transfer, space string) string {
 	if strings.EqualFold(got, want) {
 		return ""
 	}
-	return "色彩标记 " + got + "，应为 " + want
+	return trfStatic("色彩标记 %s，应为 %s", got, want)
 }
 
 var reDecodeError = regexp.MustCompile(`(?i)error while decoding|corrupt decoded frame|concealing \d+ DC|undecodable NALU|Error constructing the frame RPS|Could not find ref with POC|invalid as first byte of an EBML number|exceeds containing master element|exceeds max length|Invalid NAL unit size|Error splitting the input into NAL units|Packet corrupt|corrupt input packet|decode_slice_header error|missing picture in access unit|Error submitting packet to decoder|Error parsing NAL unit`)

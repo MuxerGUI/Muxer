@@ -78,9 +78,9 @@ func chatContentCfg(apiKey, systemPrompt, userContent string, temperature float6
 	}
 	if strings.TrimSpace(apiKey) == "" {
 		if provider == "zhipu" {
-			return "", fmt.Errorf("未配置 GLM API Key")
+			return "", errTr("未配置 GLM API Key")
 		}
-		return "", fmt.Errorf("未配置 DeepSeek API Key")
+		return "", errTr("未配置 DeepSeek API Key")
 	}
 	temperature = providerTemperature(provider, temperature)
 
@@ -133,7 +133,7 @@ func chatContentCfg(apiKey, systemPrompt, userContent string, temperature float6
 		var derr error
 		resp, derr = client.Do(req)
 		if derr != nil {
-			return "", fmt.Errorf("请求失败：%w", derr)
+			return "", errTr("请求失败：%w", derr)
 		}
 		if (resp.StatusCode == 429 || resp.StatusCode == 503) && attempt < 2 {
 			resp.Body.Close()
@@ -146,7 +146,7 @@ func chatContentCfg(apiKey, systemPrompt, userContent string, temperature float6
 
 	if resp.StatusCode != 200 {
 		b, _ := io.ReadAll(resp.Body)
-		return "", fmt.Errorf("%s", chatServiceError(resp.StatusCode, string(b)))
+		return "", errTr("%s", chatServiceError(resp.StatusCode, string(b)))
 	}
 
 	var result struct {
@@ -158,16 +158,16 @@ func chatContentCfg(apiKey, systemPrompt, userContent string, temperature float6
 	}
 
 	if err := json.NewDecoder(resp.Body).Decode(&result); err != nil {
-		return "", fmt.Errorf("解析失败：%w", err)
+		return "", errTr("解析失败：%w", err)
 	}
 
 	if len(result.Choices) == 0 {
-		return "", fmt.Errorf("无返回结果")
+		return "", errTr("无返回结果")
 	}
 
 	rawContent := result.Choices[0].Message.Content
 	if strings.TrimSpace(rawContent) == "" {
-		return "", fmt.Errorf("AI 返回了空内容，请稍后重试")
+		return "", errTr("AI 返回了空内容，请稍后重试")
 	}
 
 	return stripMarkdownFence(rawContent), nil
@@ -215,7 +215,7 @@ func callChatTextList(apiKey, systemPrompt, userContent string, temperature floa
 		T []string `json:"t"`
 	}
 	if err := json.Unmarshal([]byte(content), &wrapper); err != nil {
-		return nil, fmt.Errorf("结果格式异常，正在重试")
+		return nil, errTr("结果格式异常，正在重试")
 	}
 	return wrapper.T, nil
 }
@@ -255,7 +255,7 @@ func polishChineseTexts(apiKey string, texts, ctxSrc, ctxDst []string) ([]string
 		return nil, err
 	}
 	if len(result) != len(texts) {
-		return nil, fmt.Errorf("修复结果数量异常，正在重试")
+		return nil, errTr("修复结果数量异常，正在重试")
 	}
 	return result, nil
 }
@@ -325,7 +325,7 @@ func cleanSuspiciousSubtitleAds(apiKey string, texts []string, suspicious []int)
 		return texts, 0, err
 	}
 	if len(result) != len(suspicious) {
-		return texts, 0, fmt.Errorf("AI 清理结果数量异常")
+		return texts, 0, errTr("AI 清理结果数量异常")
 	}
 
 	refined := append([]string{}, texts...)

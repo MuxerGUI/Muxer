@@ -1,7 +1,6 @@
 package main
 
 import (
-	"fmt"
 	"os"
 	"os/exec"
 	"strings"
@@ -100,7 +99,7 @@ func (a *App) CheckCapabilities() []CapabilityCheck {
 		if ok {
 			return "可用"
 		}
-		return "缺少滤镜：" + strings.Join(missing, "、")
+		return trfStatic("缺少滤镜：%s", strings.Join(missing, "、"))
 	}
 
 	if !a.CheckFFmpeg() {
@@ -140,7 +139,7 @@ func (a *App) CheckCapabilities() []CapabilityCheck {
 		}
 	}
 	add("可用编码器", len(availEnc) > 0, true,
-		fmt.Sprintf("%d 个可用", len(availEnc)),
+		trfStatic("%d 个可用", len(availEnc)),
 		"一个都没有则无法硬压。详见下方编码器列表")
 
 	for _, enc := range []string{"hevc_nvenc", "av1_nvenc"} {

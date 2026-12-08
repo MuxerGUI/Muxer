@@ -4,7 +4,6 @@ import (
 	"context"
 	"encoding/json"
 	"errors"
-	"fmt"
 	"io"
 	"net"
 	"net/http"
@@ -199,7 +198,7 @@ func fetchLatestViaAPI(repo string) (string, string, string, error) {
 	endpoint := "https://api.github.com/repos/" + repo + "/releases/latest"
 	req, err := http.NewRequestWithContext(ctx, "GET", endpoint, nil)
 	if err != nil {
-		return "", "", "", fmt.Errorf("请求构造失败")
+		return "", "", "", errTr("请求构造失败")
 	}
 	req.Header.Set("User-Agent", "Muxer/"+AppVersion)
 	req.Header.Set("Accept", "application/vnd.github+json")
@@ -216,11 +215,11 @@ func fetchLatestViaAPI(repo string) (string, string, string, error) {
 	switch resp.StatusCode {
 	case 200:
 	case 404:
-		return "", "", "", fmt.Errorf("仓库不存在或没有 Release")
+		return "", "", "", errTr("仓库不存在或没有 Release")
 	case 403, 429:
-		return "", "", "", fmt.Errorf("GitHub 接口限流")
+		return "", "", "", errTr("GitHub 接口限流")
 	default:
-		return "", "", "", fmt.Errorf("GitHub 返回 %d", resp.StatusCode)
+		return "", "", "", errTr("GitHub 返回 %d", resp.StatusCode)
 	}
 
 	var doc struct {
@@ -229,12 +228,12 @@ func fetchLatestViaAPI(repo string) (string, string, string, error) {
 		PublishedAt string `json:"published_at"`
 	}
 	if err := json.NewDecoder(io.LimitReader(resp.Body, 1<<20)).Decode(&doc); err != nil {
-		return "", "", "", fmt.Errorf("返回内容无法解析")
+		return "", "", "", errTr("返回内容无法解析")
 	}
 
 	tag := strings.TrimPrefix(strings.TrimPrefix(strings.TrimSpace(doc.TagName), "v"), "V")
 	if tag == "" {
-		return "", "", "", fmt.Errorf("返回内容缺少版本号")
+		return "", "", "", errTr("返回内容缺少版本号")
 	}
 
 	page := releasePageURL(repo)
@@ -251,7 +250,7 @@ func fetchLatestViaRedirect(repo string, budget time.Duration) (string, string, 
 	endpoint := releasePageURL(repo)
 	req, err := http.NewRequestWithContext(ctx, "GET", endpoint, nil)
 	if err != nil {
-		return "", "", fmt.Errorf("请求构造失败")
+		return "", "", errTr("请求构造失败")
 	}
 	req.Header.Set("User-Agent", "Muxer/"+AppVersion)
 
@@ -267,22 +266,22 @@ func fetchLatestViaRedirect(repo string, budget time.Duration) (string, string, 
 
 	loc := strings.TrimSpace(resp.Header.Get("Location"))
 	if loc == "" {
-		return "", "", fmt.Errorf("GitHub 未返回跳转")
+		return "", "", errTr("GitHub 未返回跳转")
 	}
 	page := loc
 	if strings.HasPrefix(page, "/") {
 		page = "https://github.com" + page
 	}
 	if !validGitHubPage(page) {
-		return "", "", fmt.Errorf("返回内容无法解析")
+		return "", "", errTr("返回内容无法解析")
 	}
 	idx := strings.LastIndex(page, "/tag/")
 	if idx < 0 {
-		return "", "", fmt.Errorf("返回内容缺少版本号")
+		return "", "", errTr("返回内容缺少版本号")
 	}
 	tag := strings.Trim(strings.TrimPrefix(strings.TrimPrefix(strings.TrimSpace(page[idx+5:]), "v"), "V"), "/")
 	if tag == "" {
-		return "", "", fmt.Errorf("返回内容缺少版本号")
+		return "", "", errTr("返回内容缺少版本号")
 	}
 	return tag, page, nil
 }
@@ -302,12 +301,12 @@ func formatReleaseDate(raw string) string {
 func updateNetworkError(err error) error {
 	var netErr net.Error
 	if errors.Is(err, context.DeadlineExceeded) || (errors.As(err, &netErr) && netErr.Timeout()) {
-		return fmt.Errorf("连接 GitHub 超时")
+		return errTr("连接 GitHub 超时")
 	}
 	if errors.Is(err, context.Canceled) {
-		return fmt.Errorf("检测已取消")
+		return errTr("检测已取消")
 	}
-	return fmt.Errorf("无法连接 GitHub")
+	return errTr("无法连接 GitHub")
 }
 
 func updateProxyFunc() func(*http.Request) (*url.URL, error) {

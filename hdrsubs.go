@@ -145,7 +145,7 @@ func prepareHDRSubtitle(subtitleFile, transfer string) (string, error) {
 	}
 	if !bytes.Contains(data, []byte("[Events]")) {
 		os.Remove(outPath)
-		return "", fmt.Errorf("字幕缺少 [Events]")
+		return "", errTr("字幕缺少 [Events]")
 	}
 	if err := os.WriteFile(outPath, remapASSColors(data, transfer), 0644); err != nil {
 		os.Remove(outPath)

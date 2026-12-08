@@ -96,7 +96,7 @@ func downloadUpdateAsset(asset updateAsset, dest string, progress func(pct int))
 	defer cancel()
 	req, err := http.NewRequestWithContext(ctx, "GET", asset.url, nil)
 	if err != nil {
-		return fmt.Errorf("请求构造失败")
+		return errTr("请求构造失败")
 	}
 	req.Header.Set("User-Agent", "Muxer/"+AppVersion)
 	client := &http.Client{Transport: &http.Transport{
@@ -110,10 +110,10 @@ func downloadUpdateAsset(asset updateAsset, dest string, progress func(pct int))
 	}
 	defer resp.Body.Close()
 	if resp.StatusCode == 404 {
-		return fmt.Errorf("该版本没有 %s", filepath.Base(asset.url))
+		return errTr("该版本没有 %s", filepath.Base(asset.url))
 	}
 	if resp.StatusCode != 200 {
-		return fmt.Errorf("GitHub 返回 %d", resp.StatusCode)
+		return errTr("GitHub 返回 %d", resp.StatusCode)
 	}
 	total := asset.size
 	if total <= 0 {
@@ -122,7 +122,7 @@ func downloadUpdateAsset(asset updateAsset, dest string, progress func(pct int))
 
 	f, err := os.Create(dest)
 	if err != nil {
-		return fmt.Errorf("无法写入 %s: %v", dest, err)
+		return errTr("无法写入 %s: %v", dest, err)
 	}
 	hash := sha256.New()
 	buf := make([]byte, 256<<10)
@@ -138,7 +138,7 @@ func downloadUpdateAsset(asset updateAsset, dest string, progress func(pct int))
 			if _, werr := f.Write(buf[:n]); werr != nil {
 				f.Close()
 				os.Remove(dest)
-				return fmt.Errorf("写入失败: %v", werr)
+				return errTr("写入失败: %v", werr)
 			}
 			hash.Write(buf[:n])
 			written += int64(n)
@@ -160,12 +160,12 @@ func downloadUpdateAsset(asset updateAsset, dest string, progress func(pct int))
 	}
 	if err := f.Close(); err != nil {
 		os.Remove(dest)
-		return fmt.Errorf("写入失败: %v", err)
+		return errTr("写入失败: %v", err)
 	}
 
 	fail := func(msg string) error {
 		os.Remove(dest)
-		return fmt.Errorf("%s", msg)
+		return errTr("%s", msg)
 	}
 	if asset.size > 0 && written != asset.size {
 		return fail(fmt.Sprintf("下载不完整（%d / %d 字节）", written, asset.size))
@@ -194,11 +194,11 @@ func swapExecutable(exePath, newPath string) error {
 	oldPath := exePath + ".old"
 	os.Remove(oldPath)
 	if err := os.Rename(exePath, oldPath); err != nil {
-		return fmt.Errorf("无法替换程序文件: %v", err)
+		return errTr("无法替换程序文件: %v", err)
 	}
 	if err := os.Rename(newPath, exePath); err != nil {
 		os.Rename(oldPath, exePath)
-		return fmt.Errorf("无法替换程序文件: %v", err)
+		return errTr("无法替换程序文件: %v", err)
 	}
 	return nil
 }

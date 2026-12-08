@@ -81,7 +81,7 @@ func translateWithChat(apiKey, targetLang string, texts, ctxSrc, ctxDst []string
 	}
 	if len(translated) < len(texts) {
 		if len(translated) == 0 {
-			return nil, fmt.Errorf("翻译结果为空")
+			return nil, errTr("翻译结果为空")
 		}
 		for len(translated) < len(texts) {
 			translated = append(translated, "")
@@ -106,11 +106,11 @@ func translateDeepL(apiKey, targetLang string, texts []string) ([]string, error)
 	client := &http.Client{Timeout: 30 * time.Second}
 	resp, err := client.Do(req)
 	if err != nil {
-		return nil, fmt.Errorf("网络请求失败，请检查网络连接")
+		return nil, errTr("网络请求失败，请检查网络连接")
 	}
 	defer resp.Body.Close()
 	if resp.StatusCode != 200 {
-		return nil, fmt.Errorf("DeepL 翻译服务异常（状态码 %d）", resp.StatusCode)
+		return nil, errTr("DeepL 翻译服务异常（状态码 %d）", resp.StatusCode)
 	}
 	var result struct {
 		Translations []struct {
@@ -118,7 +118,7 @@ func translateDeepL(apiKey, targetLang string, texts []string) ([]string, error)
 		} `json:"translations"`
 	}
 	if err := json.NewDecoder(resp.Body).Decode(&result); err != nil {
-		return nil, fmt.Errorf("DeepL 返回数据解析失败")
+		return nil, errTr("DeepL 返回数据解析失败")
 	}
 	out := make([]string, len(result.Translations))
 	for i, t := range result.Translations {
@@ -147,7 +147,7 @@ func translateBaidu(appID, secretKey, targetLang string, texts []string) ([]stri
 		}
 		resp, err := client.Get("https://fanyi-api.baidu.com/api/trans/vip/translate?" + params.Encode())
 		if err != nil {
-			return nil, fmt.Errorf("网络请求失败，请检查网络连接")
+			return nil, errTr("网络请求失败，请检查网络连接")
 		}
 		var r struct {
 			TransResult []struct {
@@ -159,10 +159,10 @@ func translateBaidu(appID, secretKey, targetLang string, texts []string) ([]stri
 		err = json.NewDecoder(resp.Body).Decode(&r)
 		resp.Body.Close()
 		if err != nil {
-			return nil, fmt.Errorf("百度翻译返回数据解析失败")
+			return nil, errTr("百度翻译返回数据解析失败")
 		}
 		if r.ErrorCode != "" && r.ErrorCode != "0" {
-			return nil, fmt.Errorf("百度翻译服务异常，请检查 API 配置")
+			return nil, errTr("百度翻译服务异常，请检查 API 配置")
 		}
 		if len(r.TransResult) == 0 {
 			out[i] = text
@@ -231,7 +231,7 @@ func translateTencent(secretID, secretKey, targetLang string, texts []string) ([
 
 		req, err := http.NewRequest("POST", "https://"+host, strings.NewReader(payloadStr))
 		if err != nil {
-			return nil, fmt.Errorf("构造请求失败")
+			return nil, errTr("构造请求失败")
 		}
 		req.Header.Set("Content-Type", "application/json; charset=utf-8")
 		req.Header.Set("Host", host)
@@ -243,7 +243,7 @@ func translateTencent(secretID, secretKey, targetLang string, texts []string) ([
 
 		resp, err := client.Do(req)
 		if err != nil {
-			return nil, fmt.Errorf("网络请求失败，请检查网络连接")
+			return nil, errTr("网络请求失败，请检查网络连接")
 		}
 		var r struct {
 			Response struct {
@@ -257,10 +257,10 @@ func translateTencent(secretID, secretKey, targetLang string, texts []string) ([
 		err = json.NewDecoder(resp.Body).Decode(&r)
 		resp.Body.Close()
 		if err != nil {
-			return nil, fmt.Errorf("腾讯翻译返回数据解析失败")
+			return nil, errTr("腾讯翻译返回数据解析失败")
 		}
 		if r.Response.Error.Code != "" {
-			return nil, fmt.Errorf("腾讯翻译服务异常: %s", r.Response.Error.Message)
+			return nil, errTr("腾讯翻译服务异常: %s", r.Response.Error.Message)
 		}
 		out[i] = r.Response.TargetText
 		time.Sleep(150 * time.Millisecond)
@@ -454,7 +454,7 @@ func (a *App) TranslateSubtitle(inputFile, outputDir string, cfg TranslateSubtit
 			}
 		}
 		if isRateLimited(err) {
-			return nil, fmt.Errorf("请求频率持续超限，已停止翻译以避免费用放大，请稍后重试")
+			return nil, errTr("请求频率持续超限，已停止翻译以避免费用放大，请稍后重试")
 		}
 		if depth >= maxSplitDepth || len(texts) <= 5 {
 			if depth == 0 {

@@ -336,7 +336,7 @@ func wmUniqueRename(src, wantName string) (string, error) {
 		}
 		cand = fmt.Sprintf("%s(%d)%s", stem, n, ext)
 	}
-	return src, fmt.Errorf("同名文件过多，无法重命名")
+	return src, errTr("同名文件过多，无法重命名")
 }
 
 type wmProductScan struct {

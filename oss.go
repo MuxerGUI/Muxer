@@ -80,13 +80,13 @@ func ossV1Sign(method, contentType, date, resource string) string {
 func ossUploadFile(localPath, objectKey string) error {
 	f, err := os.Open(localPath)
 	if err != nil {
-		return fmt.Errorf("打开文件失败: %w", err)
+		return errTr("打开文件失败: %w", err)
 	}
 	defer f.Close()
 
 	fi, err := f.Stat()
 	if err != nil {
-		return fmt.Errorf("获取文件信息失败: %w", err)
+		return errTr("获取文件信息失败: %w", err)
 	}
 
 	putURL := fmt.Sprintf("https://%s.%s/%s", ossBucketName(), ossEndpointHost(), objectKey)
@@ -107,13 +107,13 @@ func ossUploadFile(localPath, objectKey string) error {
 	client := &http.Client{Timeout: 10 * time.Minute}
 	resp, err := client.Do(req)
 	if err != nil {
-		return fmt.Errorf("上传 OSS 失败: %w", err)
+		return errTr("上传 OSS 失败: %w", err)
 	}
 	defer resp.Body.Close()
 
 	if resp.StatusCode != 200 {
 		body, _ := io.ReadAll(resp.Body)
-		return fmt.Errorf("OSS 上传返回 %d: %s", resp.StatusCode, string(body))
+		return errTr("OSS 上传返回 %d: %s", resp.StatusCode, string(body))
 	}
 	return nil
 }
@@ -161,7 +161,7 @@ func ossDeleteObject(objectKey string) error {
 		if code == 204 || code == 200 || code == 404 {
 			return nil
 		}
-		lastErr = fmt.Errorf("OSS 返回 %d", code)
+		lastErr = errTr("OSS 返回 %d", code)
 	}
 	return lastErr
 }

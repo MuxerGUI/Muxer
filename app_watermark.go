@@ -599,16 +599,16 @@ func coverHDR(colorTRC string) string {
 func coverChannels(ch int) string {
 	switch ch {
 	case 1:
-		return "单声道"
+		return trStatic("单声道")
 	case 2:
-		return "立体声"
+		return trStatic("立体声")
 	case 6:
-		return "5.1声道"
+		return trStatic("5.1声道")
 	case 8:
-		return "7.1声道"
+		return trStatic("7.1声道")
 	default:
 		if ch > 0 {
-			return fmt.Sprintf("%d声道", ch)
+			return trfStatic("%d声道", ch)
 		}
 		return ""
 	}
@@ -1048,13 +1048,16 @@ func (a *App) processWatermarkOne(videoFile string, opts WatermarkOptions) bool 
 	a.emitHistory(filepath.Base(videoFile), "水印/"+strings.ToUpper(strings.TrimPrefix(outExt, ".")), friendlyDuration(elapsed), true)
 	a.reportDecodeErrors()
 
-	colorWhy := ""
+	colorFmt := ""
+	colorDetail := ""
 	if plan := planHDR(info, videoFile, "nvenc", "h264", true); plan.source {
 		if why := outputColorMismatch(outputPath, plan.primaries, plan.transfer, plan.space); why != "" {
-			colorWhy = "成品" + why
+			colorFmt = "成品%s，保留源文件: %s"
+			colorDetail = why
 		} else if webPath != "" {
 			if why := outputColorMismatch(webPath, plan.primaries, plan.transfer, plan.space); why != "" {
-				colorWhy = "在线版" + why
+				colorFmt = "在线版%s，保留源文件: %s"
+				colorDetail = why
 			}
 		}
 	}
@@ -1067,8 +1070,8 @@ func (a *App) processWatermarkOne(videoFile string, opts WatermarkOptions) bool 
 		a.logf("warn", "输出校验异常，保留源文件: %s", filepath.Base(videoFile))
 	} else if opts.WebVersion && !webOutputUsable(webPath, info.Duration) {
 		a.logf("warn", "在线版异常，保留源文件: %s", filepath.Base(videoFile))
-	} else if colorWhy != "" {
-		a.logf("warn", "%s，保留源文件: %s", colorWhy, filepath.Base(videoFile))
+	} else if colorDetail != "" {
+		a.logf("warn", colorFmt, colorDetail, filepath.Base(videoFile))
 	} else {
 		if err := os.Remove(videoFile); err != nil {
 			a.logf("warn", "删除源文件失败: %s", err.Error())

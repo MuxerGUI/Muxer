@@ -434,24 +434,24 @@ func (a *App) asrSelfCheckReport(subPath string) {
 		var labels []string
 
 		if end <= start {
-			labels = append(labels, "时间码异常(结束≤开始)")
+			labels = append(labels, a.tr("时间码异常(结束≤开始)"))
 		} else {
 			if dur < minDurMs {
-				labels = append(labels, fmt.Sprintf("过短(%.1fs)", float64(dur)/1000))
+				labels = append(labels, a.trf("过短(%.1fs)", float64(dur)/1000))
 			}
 			if dur > maxDurMs {
-				labels = append(labels, fmt.Sprintf("过长(%.1fs)", float64(dur)/1000))
+				labels = append(labels, a.trf("过长(%.1fs)", float64(dur)/1000))
 			}
 		}
 		if prevEnd >= 0 && start < prevEnd {
-			labels = append(labels, fmt.Sprintf("与上一条重叠%dms", prevEnd-start))
+			labels = append(labels, a.trf("与上一条重叠%dms", prevEnd-start))
 		}
 		if text == "" {
-			labels = append(labels, "空文本")
+			labels = append(labels, a.tr("空文本"))
 		} else {
 			lines := strings.Split(text, "\n")
 			if len(lines) > 2 {
-				labels = append(labels, fmt.Sprintf("行数过多(%d行)", len(lines)))
+				labels = append(labels, a.trf("行数过多(%d行)", len(lines)))
 			}
 			durSec := float64(dur) / 1000
 			for _, ln := range lines {
@@ -462,22 +462,22 @@ func (a *App) asrSelfCheckReport(subPath string) {
 				n := runeLenNoSpace(ln)
 				if containsCJK(ln) {
 					if n > zhMaxLine {
-						labels = append(labels, fmt.Sprintf("中文行过长(%d字)", n))
+						labels = append(labels, a.trf("中文行过长(%d字)", n))
 					}
 					if durSec > 0 && float64(n)/durSec > zhMaxCPS {
-						labels = append(labels, fmt.Sprintf("中文阅读过快(%.0f字/秒)", float64(n)/durSec))
+						labels = append(labels, a.trf("中文阅读过快(%.0f字/秒)", float64(n)/durSec))
 					}
 				} else {
 					if n > enMaxLine {
-						labels = append(labels, fmt.Sprintf("英文行过长(%d字符)", n))
+						labels = append(labels, a.trf("英文行过长(%d字符)", n))
 					}
 					if durSec > 0 && float64(n)/durSec > enMaxCPS {
-						labels = append(labels, fmt.Sprintf("英文阅读过快(%.0f字符/秒)", float64(n)/durSec))
+						labels = append(labels, a.trf("英文阅读过快(%.0f字符/秒)", float64(n)/durSec))
 					}
 				}
 			}
 			if text == prevText {
-				labels = append(labels, "与上一条完全相同(疑似重复)")
+				labels = append(labels, a.tr("与上一条完全相同(疑似重复)"))
 			}
 		}
 
@@ -490,17 +490,17 @@ func (a *App) asrSelfCheckReport(subPath string) {
 
 	var b strings.Builder
 	b.WriteString("\ufeff")
-	b.WriteString("Muxer 字幕自检报告\n")
-	b.WriteString("文件: " + filepath.Base(subPath) + "\n")
-	b.WriteString("生成: " + time.Now().Format("2006-01-02 15:04:05") + "\n")
-	b.WriteString(fmt.Sprintf("条目总数: %d    可疑条目: %d\n", len(entries), len(issues)))
-	b.WriteString(fmt.Sprintf("判定线: 中文≤%d字/行 且≤%d字/秒 · 英文≤%d字符/行 且≤%d字符/秒 · 时长%.2f–%.1f秒\n",
-		zhMaxLine, zhMaxCPS, enMaxLine, enMaxCPS, float64(minDurMs)/1000, float64(maxDurMs)/1000))
-	b.WriteString("说明: 以下为机器自检出的可疑项，建议用播放器跳到对应时间码核对人名/术语/轴是否准确。\n")
+	b.WriteString(a.tr("Muxer 字幕自检报告") + "\n")
+	b.WriteString(a.tr("文件") + ": " + filepath.Base(subPath) + "\n")
+	b.WriteString(a.tr("生成时间") + ": " + time.Now().Format("2006-01-02 15:04:05") + "\n")
+	b.WriteString(a.trf("条目总数: %d    可疑条目: %d", len(entries), len(issues)) + "\n")
+	b.WriteString(a.trf("判定线: 中文≤%d字/行 且≤%d字/秒 · 英文≤%d字符/行 且≤%d字符/秒 · 时长%.2f–%.1f秒",
+		zhMaxLine, zhMaxCPS, enMaxLine, enMaxCPS, float64(minDurMs)/1000, float64(maxDurMs)/1000) + "\n")
+	b.WriteString(a.tr("说明: 以下为机器自检出的可疑项，建议用播放器跳到对应时间码核对人名/术语/轴是否准确。") + "\n")
 	b.WriteString(strings.Repeat("-", 60) + "\n\n")
 
 	if len(issues) == 0 {
-		b.WriteString("未发现明显问题，可直接使用。\n")
+		b.WriteString(a.tr("未发现明显问题，可直接使用。") + "\n")
 	} else {
 		for _, it := range issues {
 			b.WriteString(fmt.Sprintf("#%d  [%s]\n", it.idx, strings.Join(it.labels, " / ")))

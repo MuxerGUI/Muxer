@@ -8,7 +8,7 @@ import (
 )
 
 var (
-	AppVersion = "1.6.76"
+	AppVersion = "1.6.81"
 	BuildTime  = "2026年11月6日"
 )
 
@@ -64,6 +64,9 @@ func formatBuildTime(raw string) string {
 	}
 	for _, layout := range layouts {
 		if t, err := time.ParseInLocation(layout, raw, time.Local); err == nil {
+			if activeLang() == "en" {
+				return t.Format("Jan 2, 2006")
+			}
 			return t.Format("2006年1月2日")
 		}
 	}

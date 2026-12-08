@@ -3,7 +3,8 @@ import en from './locales/en.json'
 import { GetLanguage, SetLanguage } from '../wailsjs/go/main/App.js'
 
 const PACKS = { 'zh-TW': zhTW, en }
-const SKIP = 'input, textarea, select, code, pre, script, style, #langSelect, #logArea, #dedupLogArea, #wmLogArea, #subTableBody, #analysisTableBody'
+const SKIP_TEXT = 'code, pre, script, style, #langSelect, #logArea, #dedupLogArea, #wmLogArea, #subTableBody, #analysisTableBody'
+const SKIP_ATTR = 'script, style, #langSelect'
 
 let current = 'zh-CN'
 let pack = {}
@@ -31,8 +32,8 @@ function hasHan(s) {
   return /[\u4e00-\u9fff]/.test(s)
 }
 
-function skipped(el) {
-  return !el || el.closest(SKIP)
+function skipped(el, sel) {
+  return !el || el.closest(sel) || el.closest('[data-i18n-live]')
 }
 
 function mark(root) {
@@ -43,7 +44,7 @@ function mark(root) {
     const raw = n.nodeValue || ''
     if (!hasHan(raw)) continue
     const p = n.parentElement
-    if (!p || skipped(p)) continue
+    if (!p || skipped(p, SKIP_TEXT)) continue
     const trimmed = raw.trim()
     if (!trimmed) continue
     if (p.childNodes.length === 1 && p.children.length === 0) {
@@ -63,7 +64,7 @@ function mark(root) {
     n.parentNode.replaceChild(frag, n)
   }
   root.querySelectorAll('[placeholder], [title]').forEach(el => {
-    if (skipped(el)) return
+    if (skipped(el, SKIP_ATTR)) return
     for (const attr of ['placeholder', 'title']) {
       const v = el.getAttribute(attr)
       if (!v || !hasHan(v)) continue
@@ -75,6 +76,7 @@ function mark(root) {
 
 function paint() {
   document.querySelectorAll('[data-i18n]').forEach(el => {
+    if (el.closest('[data-i18n-live]')) return
     const next = t(el.getAttribute('data-i18n'))
     if (el.children.length === 0) {
       if (el.textContent !== next) el.textContent = next
@@ -95,6 +97,7 @@ function paint() {
   const sel = document.getElementById('langSelect')
   if (sel && sel.value !== current) sel.value = current
   document.documentElement.lang = current
+  document.dispatchEvent(new CustomEvent('muxer-lang'))
 }
 
 export function applyLanguage(lang, persist) {

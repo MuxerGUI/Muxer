@@ -171,7 +171,7 @@ func (a *App) extractWhisperxAudio(videoFile string) (wavPath string, err error)
 	info, err := os.Stat(wavPath)
 	if err != nil || info.Size() == 0 {
 		os.Remove(wavPath)
-		return "", fmt.Errorf("提取的音频为空")
+		return "", errTr("提取的音频为空")
 	}
 	return wavPath, nil
 }
@@ -192,7 +192,7 @@ func (a *App) CheckWhisperX(pythonPath, httpProxy, modelDir string) bool {
 	}
 	ver := strings.TrimSpace(string(out))
 	if ver == "" {
-		ver = "已安装"
+		ver = a.tr("已安装")
 	}
 	a.logf("ok", "WhisperX %s · %s", ver, whisperxModel)
 	return true

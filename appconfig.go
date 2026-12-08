@@ -155,7 +155,7 @@ func keys() appKeys {
 				keysFilePresent = true
 				loadedKeysPath = p
 				if encodingFixed {
-					keysLoadWarn = "keys.json 不是 UTF-8 编码（已按 GBK 读取）"
+					keysLoadWarn = trStatic("keys.json 不是 UTF-8 编码（已按 GBK 读取）")
 				}
 				return
 			}
@@ -163,14 +163,14 @@ func keys() appKeys {
 				if bdata, _ := decodeKeysData(backup); json.Unmarshal(bdata, &loadedKeys) == nil {
 					keysFilePresent = true
 					loadedKeysPath = p
-					keysLoadWarn = filepath.Base(p) + " 格式错误，已从 " + filepath.Base(p) + ".bak 恢复"
+					keysLoadWarn = trfStatic("%s 格式错误，已从 %s.bak 恢复", filepath.Base(p), filepath.Base(p))
 					return
 				}
 			}
-			problems = append(problems, filepath.Base(p)+" 格式错误：不是合法 JSON（常见原因：缺少逗号/引号，或用了中文标点）")
+			problems = append(problems, trfStatic("%s 格式错误：不是合法 JSON（常见原因：缺少逗号/引号，或用了中文标点）", filepath.Base(p)))
 		}
 		if len(problems) > 0 {
-			keysLoadWarn = strings.Join(problems, "；") + " —— 已按「未配置」运行"
+			keysLoadWarn = strings.Join(problems, trStatic("；")) + trStatic(" —— 已按「未配置」运行")
 		}
 	})
 	return loadedKeys

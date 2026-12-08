@@ -1235,30 +1235,30 @@ func summarizeFixUnits(units []subtitleFixUnit) string {
 	if n < 0 {
 		n = 0
 	}
-	label := "混合"
+	label := trStatic("混合")
 	switch {
 	case n == 0:
-		label = "空"
+		label = trStatic("空")
 	case (bi+pair)*4 >= n && bi+pair > 0:
 		switch {
 		case jaFrag > 0 && laFrag == 0 && koFrag == 0:
-			label = "中日双语"
+			label = trStatic("中日双语")
 		case koFrag > 0 && laFrag == 0 && jaFrag == 0:
-			label = "中韩双语"
+			label = trStatic("中韩双语")
 		default:
-			label = "中英双语"
+			label = trStatic("中英双语")
 		}
 	case zh*2 >= n && zh > 0 && bi+pair == 0:
-		label = "仅中文"
+		label = trStatic("仅中文")
 	case la*2 >= n && la > 0 && bi+pair == 0:
-		label = "仅英文"
+		label = trStatic("仅英文")
 	case ot*2 >= n && ot > 0:
 		if jaFrag > 0 && koFrag == 0 {
-			label = "日文"
+			label = trStatic("日文")
 		} else if koFrag > 0 && jaFrag == 0 {
-			label = "韩文"
+			label = trStatic("韩文")
 		} else {
-			label = "其他外语"
+			label = trStatic("其他外语")
 		}
 	}
 	return label

@@ -4,7 +4,6 @@ import (
 	"bytes"
 	"encoding/json"
 	"errors"
-	"fmt"
 	"io"
 	"net/http"
 	"strings"
@@ -170,14 +169,14 @@ func (a *App) dashscopeASRSubmit(apiKey string, req dashscopeASRRequest) (string
 	payload, _ := json.Marshal(body)
 	httpReq, err := http.NewRequest("POST", dashscopeASRSubmitURL, bytes.NewReader(payload))
 	if err != nil {
-		return "", fmt.Errorf("创建请求失败: %w", err)
+		return "", errTr("创建请求失败: %w", err)
 	}
 	dashscopeSetHeaders(httpReq, apiKey)
 	httpReq.Header.Set("Content-Type", "application/json")
 
 	resp, err := (&http.Client{Timeout: 30 * time.Second}).Do(httpReq)
 	if err != nil {
-		return "", fmt.Errorf("提交任务失败: %w", err)
+		return "", errTr("提交任务失败: %w", err)
 	}
 	defer resp.Body.Close()
 	if resp.StatusCode != 200 {
@@ -193,10 +192,10 @@ func (a *App) dashscopeASRSubmit(apiKey string, req dashscopeASRRequest) (string
 		} `json:"output"`
 	}
 	if err := json.NewDecoder(resp.Body).Decode(&result); err != nil {
-		return "", fmt.Errorf("解析提交结果失败: %w", err)
+		return "", errTr("解析提交结果失败: %w", err)
 	}
 	if result.Output.TaskID == "" {
-		return "", errors.New("提交任务失败: " + dashscopeFailureText(result.Output.Code, result.Output.Message))
+		return "", errTr("提交任务失败: %s", dashscopeFailureText(result.Output.Code, result.Output.Message))
 	}
 	return result.Output.TaskID, nil
 }
@@ -224,7 +223,7 @@ func dashscopeFriendlyError(statusCode int, body string) string {
 	if len(msg) > 200 {
 		msg = msg[:200]
 	}
-	return fmt.Sprintf("%s（HTTP %d: %s）", hint, statusCode, msg)
+	return trfStatic("%s（HTTP %d: %s）", trStatic(hint), statusCode, msg)
 }
 
 func (a *App) dashscopeASRPoll(apiKey, taskID string, req dashscopeASRRequest) (dashscopeASRResult, error) {
@@ -270,7 +269,7 @@ func (a *App) dashscopeASRPoll(apiKey, taskID string, req dashscopeASRRequest) (
 		switch strings.ToUpper(qr.Output.TaskStatus) {
 		case "SUCCEEDED":
 			if qr.Output.Result.TranscriptionURL == "" {
-				return dashscopeASRResult{}, errors.New("任务成功但未返回结果地址")
+				return dashscopeASRResult{}, errTr("任务成功但未返回结果地址")
 			}
 			return dashscopeASRResult{
 				TranscriptionURL: qr.Output.Result.TranscriptionURL,
@@ -280,7 +279,7 @@ func (a *App) dashscopeASRPoll(apiKey, taskID string, req dashscopeASRRequest) (
 			if asrStatusNoSpeech(qr.Output.Code) || asrStatusNoSpeech(qr.Output.Message) {
 				return dashscopeASRResult{}, errASRNoSpeech
 			}
-			return dashscopeASRResult{}, errors.New("识别失败: " +
+			return dashscopeASRResult{}, errTr("识别失败: %s",
 				dashscopeFailureText(qr.Output.Code, qr.Output.Message))
 		default:
 			if asrStatusNoSpeech(qr.Output.TaskStatus) {
@@ -306,10 +305,10 @@ func shortTaskID(id string) string {
 func describeAudioDuration(sec int) string {
 	switch {
 	case sec >= 3600:
-		return fmt.Sprintf("%d 小时 %d 分钟", sec/3600, (sec%3600)/60)
+		return trfStatic("%d 小时 %d 分钟", sec/3600, (sec%3600)/60)
 	case sec >= 60:
-		return fmt.Sprintf("%d 分 %d 秒", sec/60, sec%60)
+		return trfStatic("%d 分 %d 秒", sec/60, sec%60)
 	default:
-		return fmt.Sprintf("%d 秒", sec)
+		return trfStatic("%d 秒", sec)
 	}
 }

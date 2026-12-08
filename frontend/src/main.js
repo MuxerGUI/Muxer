@@ -186,7 +186,7 @@ function bindWailsEvents() {
   EventsOn('folder-dropped', path => {
     document.getElementById('inputDir').value = path
     saveDirs()
-    appendLog(now(), 'info', '已设置输入目录: ' + path)
+    appendLog(now(), 'info', tf('已设置输入目录: %s', path))
     autoScanDir(path)
   })
   EventsOn('queue:update', (tasks) => { renderQueue(tasks || []) })
@@ -263,8 +263,7 @@ async function startApp() {
     if (d.outputDir) document.getElementById('dedupOutputDir').value = d.outputDir
   } catch (_) {}
 
-  const metaYear = document.getElementById('metaYear')
-  if (metaYear) metaYear.placeholder = '如 ' + new Date().getFullYear()
+  applyYearPlaceholder()
 
   try {
     const cDynOn = localStorage.getItem('muxer-concatDynAdOn')
@@ -357,6 +356,7 @@ window.toggleTheme = function () {
 let _encoderAvail = {}
 let _encoderDiag  = {}
 let _lastScanResult = null
+let _gpuRaw = ''
 
 function bestGpuEncoder() {
   if (_encoderAvail['h264_nvenc']) return 'nvenc'
@@ -380,9 +380,9 @@ async function warnOnFatalCapabilityGaps() {
     const fatal = (await CheckCapabilities()).filter(c => !c.ok && c.fatal)
     if (!fatal.length) return
     for (const c of fatal) {
-      appendLog(now(), 'error', `能力自检未通过：${c.name} — ${c.detail}。${c.impact}`)
+      appendLog(now(), 'error', tf('能力自检未通过：%s — %s。%s', t(c.name), t(c.detail), t(c.impact)))
     }
-    toast(`FFmpeg 环境缺少 ${fatal.length} 项核心能力`, 'error')
+    toast(tf('FFmpeg 环境缺少 %s 项核心能力', fatal.length), 'error')
   } catch (_) {}
 }
 
@@ -487,7 +487,7 @@ window.applyPreset = function (name, silent = false) {
     case 'nvenc_h265':
       if (!_encoderAvail['h264_nvenc']) {
         const reason = gpuEncUnavailMsg('h264_nvenc')
-        toast(`NVENC 编码器不可用：${reason}`, 'error')
+        toast(tf('NVENC 编码器不可用：%s', t(reason)), 'error')
         return
       }
       setMode('hard')
@@ -607,8 +607,8 @@ async function runJob(label, fn, opts = {}) {
     }
     return r
   } catch (e) {
-    appendLog(now(), 'error', t(label) + t('调用失败') + ': ' + e)
-    toast(t(label) + t('调用失败') + ': ' + e, 'error')
+    appendLog(now(), 'error', t(label) + t('调用失败') + ': ' + t(String(e)))
+    toast(t(label) + t('调用失败') + ': ' + t(String(e)), 'error')
     return false
   } finally {
     after?.()
@@ -644,22 +644,39 @@ window.selectOutput = async function () {
 }
 
 
+function applyYearPlaceholder() {
+  const metaYear = document.getElementById('metaYear')
+  if (!metaYear) return
+  metaYear.setAttribute('data-i18n-live', '1')
+  metaYear.placeholder = tf('如 %s', new Date().getFullYear())
+}
+
+function fillAudioTracks(result) {
+  const sel = document.getElementById('audioTrack')
+  if (!sel || !result) return
+  sel.setAttribute('data-i18n-live', '1')
+  sel.innerHTML = ''
+  const keep = document.createElement('option')
+  keep.value = '-1'
+  keep.textContent = t('全部保留')
+  sel.appendChild(keep)
+  if (result.audioTracks && result.audioTracks.length > 0) {
+    result.audioTracks.forEach(track => {
+      const label = [track.codec, track.language, track.title].filter(Boolean).join(' · ') || tf('轨道 %s', track.index)
+      const opt = document.createElement('option')
+      opt.value = track.index
+      opt.textContent = tf('轨 %s: %s', track.index, label)
+      sel.appendChild(opt)
+    })
+  }
+}
+
 async function autoScanDir(dir) {
   const result = await ScanDirectory(dir)
   if (!result) return
   _lastScanResult = result
 
-  const sel = document.getElementById('audioTrack')
-  sel.innerHTML = '<option value="-1">全部保留</option>'
-  if (result.audioTracks && result.audioTracks.length > 0) {
-    result.audioTracks.forEach(t => {
-      const label = [t.codec, t.language, t.title].filter(Boolean).join(' · ') || `轨道 ${t.index}`
-      const opt = document.createElement('option')
-      opt.value = t.index
-      opt.textContent = `轨 ${t.index}: ${label}`
-      sel.appendChild(opt)
-    })
-  }
+  fillAudioTracks(result)
 
   const activePreset = document.querySelector('.preset-btn.active')
   if (activePreset && activePreset.getAttribute('onclick')?.includes('nvenc_h265')) {
@@ -696,8 +713,8 @@ function applyNvencCQ(scanResult, showToast = true) {
   sel.value = String(applied)
   if (showToast && scanResult) {
     const kbps = scanResult.videoBitrate || 0
-    const kbpsStr = kbps > 0 ? `片源码率 ${kbps} kbps` : '未读到片源码率'
-    toast(`自动匹配 CQ=${applied}（${kbpsStr}）`, 'ok')
+    const kbpsStr = kbps > 0 ? tf('片源码率 %s kbps', kbps) : t('未读到片源码率')
+    toast(tf('自动匹配 CQ=%s（%s）', applied, kbpsStr), 'ok')
   }
 }
 
@@ -849,7 +866,7 @@ window.addCurrentToQueue = async function () {
   if (!opts.outputDir) { toast('请先选择输出目录', 'warn'); return }
   const name = opts.inputDir.split(/[\\/]/).pop() || '任务'
   await AddToQueue(opts, name)
-  toast('已加入队列: ' + name)
+  toast(t('已加入队列') + ': ' + name)
   switchTab('queue')
 }
 
@@ -876,12 +893,12 @@ window.startQueue = async function () {
     if (ok) {
       _queueRunning = true
       syncQueueButtons()
-      if (schedule) toast('队列已定时，将于 ' + schedule + ' 开始执行', 'ok')
+      if (schedule) toast(tf('队列已定时，将于 %s 开始执行', schedule), 'ok')
     } else {
       toast('队列启动失败，请查看日志', 'warn')
     }
   } catch (e) {
-    toast('队列启动异常: ' + e, 'error')
+    toast(t('队列启动异常') + ': ' + e, 'error')
   } finally {
     btn.disabled = false
   }
@@ -936,17 +953,17 @@ function renderQueue(tasks) {
   list.classList.remove('hidden')
   empty.classList.add('hidden')
 
-  list.innerHTML = tasks.map((t, i) => {
-    const label = t(_statusLabel[t.status] || t.status)
-    const cls   = _statusClass[t.status] || ''
-    const mode  = t(t.opts.hardsub ? '硬字幕' : '软字幕')
-    const codec = (t.opts.codec || 'copy').toUpperCase()
-    const time  = t.startedAt ? `${t.addedAt} → ${t.startedAt}` : t.addedAt
-    const canRemove = t.status !== 'running'
-    const eName = escapeHtml(t.name)
-    const eDir  = escapeHtml(t.opts.inputDir || '')
-    const eErr  = t.err ? escapeHtml(t(t.err)) : ''
-    const eId   = escapeHtml(t.id)
+  list.innerHTML = tasks.map((task, i) => {
+    const label = t(_statusLabel[task.status] || task.status)
+    const cls   = _statusClass[task.status] || ''
+    const mode  = t(task.opts.hardsub ? '硬字幕' : '软字幕')
+    const codec = (task.opts.codec || 'copy').toUpperCase()
+    const time  = task.startedAt ? `${task.addedAt} → ${task.startedAt}` : task.addedAt
+    const canRemove = task.status !== 'running'
+    const eName = escapeHtml(task.name)
+    const eDir  = escapeHtml(task.opts.inputDir || '')
+    const eErr  = task.err ? escapeHtml(t(task.err)) : ''
+    const eId   = escapeHtml(task.id)
     return `<div class="queue-row">
       <span class="queue-idx">${i + 1}</span>
       <div class="queue-info">
@@ -995,7 +1012,7 @@ window.previewCompress = async function () {
     const r = await PreviewCompress(opts)
     if (r) renderPreview(r)
   } catch (e) {
-    appendLog(now(), 'error', '试算失败: ' + e)
+    appendLog(now(), 'error', t('试算失败') + ': ' + e)
   } finally {
     btn.disabled = false
     btn.textContent = '试算预览'
@@ -1105,25 +1122,25 @@ window.showVideoInfo = async function () {
 
   const rows = [
     ['文件名', r.videoFile],
-    ['分辨率', r.width && r.height ? `${r.width} × ${r.height}` : '未知'],
-    ['视频编码', r.videoCodec || '未知'],
-    ['时长', r.durationStr || '未知'],
-    ['文件大小', r.fileSize || '未知'],
-    ['音轨数', (r.audioTracks || []).length + ' 条'],
-    ['内嵌字幕轨', (r.subTracks || []).length + ' 条'],
-    ['外挂字幕', r.subFile || '无'],
+    ['分辨率', r.width && r.height ? `${r.width} × ${r.height}` : t('未知')],
+    ['视频编码', r.videoCodec || t('未知')],
+    ['时长', r.durationStr || t('未知')],
+    ['文件大小', r.fileSize || t('未知')],
+    ['音轨数', tf('%s 条', (r.audioTracks || []).length)],
+    ['内嵌字幕轨', tf('%s 条', (r.subTracks || []).length)],
+    ['外挂字幕', r.subFile || t('无')],
   ]
   grid.innerHTML = rows.map(([k, v]) =>
-    `<span class="info-key">${k}</span><span class="info-val">${escapeHtml(String(v))}</span>`
+    `<span class="info-key">${t(k)}</span><span class="info-val">${escapeHtml(String(v))}</span>`
   ).join('')
 
-  ;(r.audioTracks || []).forEach(t => {
-    const label = [t.codec, t.language, t.title].filter(Boolean).join(' · ')
-    grid.innerHTML += `<span class="info-key">音轨 ${t.index}</span><span class="info-val">${escapeHtml(label)}</span>`
+  ;(r.audioTracks || []).forEach(track => {
+    const label = [track.codec, track.language, track.title].filter(Boolean).join(' · ')
+    grid.innerHTML += `<span class="info-key">${t('音轨')} ${track.index}</span><span class="info-val">${escapeHtml(label)}</span>`
   })
-  ;(r.subTracks || []).forEach(t => {
-    const label = [t.codec, t.language, t.title].filter(Boolean).join(' · ')
-    grid.innerHTML += `<span class="info-key">字幕轨 ${t.index}</span><span class="info-val">${escapeHtml(label)}</span>`
+  ;(r.subTracks || []).forEach(track => {
+    const label = [track.codec, track.language, track.title].filter(Boolean).join(' · ')
+    grid.innerHTML += `<span class="info-key">${t('字幕轨')} ${track.index}</span><span class="info-val">${escapeHtml(label)}</span>`
   })
 }
 
@@ -1501,7 +1518,7 @@ window.chapterImportText = async function () {
       .filter(Boolean)
     if (chapters.length === 0) { toast('未能解析章节，请检查文件格式', 'warn'); return }
     renderChapterList(chapters)
-    toast(`导入 ${chapters.length} 个章节`, 'ok')
+    toast(tf('导入 %s 个章节', chapters.length), 'ok')
   } catch (e) {
     toast('读取文件失败', 'error')
   }
@@ -1598,7 +1615,9 @@ window.checkFFmpegEnv = async function () {
     GetFFmpegInfo(), DetectGPU(), DetectEncoders()
   ])
   verEl.textContent = version
-  gpuEl.textContent = t('显卡') + ': ' + (gpu ? gpu.replace(/\n/g, '  |  ') : t('未检测到'))
+  _gpuRaw = gpu || ''
+  gpuEl.setAttribute('data-i18n-live', '1')
+  gpuEl.textContent = t('显卡') + ': ' + (_gpuRaw ? _gpuRaw.replace(/\n/g, '  |  ') : t('未检测到'))
 
   const labels = {
     'libx264':    'CPU · H.264',    'libx265':    'CPU · H.265',
@@ -1620,12 +1639,13 @@ window.checkFFmpegEnv = async function () {
 function renderCapabilities(list) {
   const el = document.getElementById('capabilityList')
   if (!el) return
+  el.setAttribute('data-i18n-live', '1')
   if (!list.length) { el.innerHTML = ''; return }
 
   const bad = list.filter(c => !c.ok)
   const head = bad.length === 0
-    ? `<div class="field-hint" style="color:var(--enc-ok-text)">${t('能力自检')}：${list.length} ${t('项全部通过')}</div>`
-    : `<div class="field-hint" style="color:var(--enc-na-text)">${t('能力自检')}：${bad.length}/${list.length} ${t('项存在问题')}</div>`
+    ? `<div class="field-hint" style="color:var(--enc-ok-text)">${escapeHtml(tf('能力自检：%s 项全部通过', list.length))}</div>`
+    : `<div class="field-hint" style="color:var(--enc-na-text)">${escapeHtml(tf('能力自检：%s/%s 项存在问题', bad.length, list.length))}</div>`
 
   const okTags = list.filter(c => c.ok)
     .map(c => `<span class="enc-tag enc-ok">${escapeHtml(t(c.name))}</span>`).join('')
@@ -1633,12 +1653,19 @@ function renderCapabilities(list) {
     <div style="margin-top:6px">
       <span class="enc-tag enc-na">${c.fatal ? t('致命') : t('降级')} · ${escapeHtml(t(c.name))}</span>
       <div class="field-hint" style="margin-top:2px">${escapeHtml(t(c.detail))}</div>
-      <div class="field-hint" style="margin-top:2px">${t('影响')}：${escapeHtml(t(c.impact))}</div>
+      <div class="field-hint" style="margin-top:2px">${escapeHtml(t('影响'))}: ${escapeHtml(t(c.impact))}</div>
     </div>`).join('')
 
   el.innerHTML = head + badRows + `<div class="encoder-list" style="margin-top:6px">${okTags}</div>`
 }
 
+
+function trMode(mode) {
+  const s = String(mode || '')
+  const i = s.indexOf('/')
+  if (i > 0) return t(s.slice(0, i)) + s.slice(i)
+  return t(s)
+}
 
 function loadHistory() {
   try { return JSON.parse(localStorage.getItem('muxer-history') || '[]') } catch (_) { return [] }
@@ -1662,6 +1689,7 @@ window.renderHistory = function renderHistory() {
              : mode === 'fail' ? all.filter(e => !e.ok)
              : all
   const okCount = all.filter(e => e.ok).length
+  cnt.setAttribute('data-i18n-live', '1')
   cnt.textContent = tf('共 %s 条（成功 %s · 失败 %s）', all.length, okCount, all.length - okCount)
 
   if (list.length === 0) {
@@ -1672,7 +1700,7 @@ window.renderHistory = function renderHistory() {
     <div class="history-item ${e.ok ? 'ok' : 'fail'}">
       <span class="h-status">${e.ok ? '✓' : '✗'}</span>
       <span class="h-file">${escapeHtml(e.file)}</span>
-      <span class="h-mode">${escapeHtml(e.mode)}</span>
+      <span class="h-mode">${escapeHtml(trMode(e.mode))}</span>
       <span class="h-elapsed">${escapeHtml(e.elapsed)}</span>
       <span class="h-time">${escapeHtml(e.time)}</span>
     </div>`).join('')
@@ -1684,12 +1712,12 @@ window.exportHistoryCSV = function () {
   const esc = v => `"${String(v ?? '').replace(/"/g, '""')}"`
   const rows = [[t('时间'), t('文件'), t('模式'), t('耗时'), t('结果')].map(esc).join(',')]
   for (const e of list) {
-    rows.push([e.time, e.file, e.mode, e.elapsed, e.ok ? '成功' : '失败'].map(esc).join(','))
+    rows.push([e.time, e.file, trMode(e.mode), e.elapsed, e.ok ? t('成功') : t('失败')].map(esc).join(','))
   }
   const blob = new Blob(['\uFEFF' + rows.join('\r\n')], { type: 'text/csv;charset=utf-8' })
   const a = document.createElement('a')
   a.href = URL.createObjectURL(blob)
-  a.download = `Muxer处理记录_${new Date().toISOString().slice(0, 10)}.csv`
+  a.download = 'Muxer_' + t('处理记录') + '_' + new Date().toISOString().slice(0, 10) + '.csv'
   a.click()
   setTimeout(() => URL.revokeObjectURL(a.href), 1000)
   toast(tf('已导出 %s 条记录', list.length), 'ok')
@@ -1710,20 +1738,21 @@ window.loadAppInfo = async function () {
   const box = document.getElementById('aboutInfo')
   if (!box) return
   let info
-  try { info = await GetAppInfo() } catch (e) { box.textContent = '读取失败: ' + e; return }
+  try { info = await GetAppInfo() } catch (e) { box.textContent = t('读取失败:') + ' ' + e; return }
   const rows = [
-    ['当前版本', info.version],
-    ['构建时间', info.buildTime || '未知'],
-    ['运行环境', `${info.os}/${info.arch} · Go ${info.goVersion}`],
-    ['当前品牌', info.brandName || info.brandUrl ? `${info.brandName || '—'} · ${info.brandUrl || '—'}` : '未配置（白标模式）'],
-    ['配置文件', info.hasKeysFile ? '已加载 keys.json' : '未使用 keys.json（分享版）'],
-    ['程序路径', info.exePath],
+    [t('当前版本'), info.version],
+    [t('构建时间'), info.buildTime || t('未知')],
+    [t('运行环境'), `${info.os}/${info.arch} · Go ${info.goVersion}`],
+    [t('当前品牌'), info.brandName || info.brandUrl ? `${info.brandName || '—'} · ${info.brandUrl || '—'}` : t('未配置（白标模式）')],
+    [t('配置文件'), info.hasKeysFile ? t('已加载 keys.json') : t('未使用 keys.json（分享版）')],
+    [t('程序路径'), info.exePath],
   ]
+  box.setAttribute('data-i18n-live', '1')
   const cells = rows.map(([k, v]) =>
     `<span class="info-key">${escapeHtml(k)}</span><span class="info-val">${escapeHtml(v)}</span>`
   )
   cells.push(
-    '<span class="info-key">官方仓库</span>' +
+    '<span class="info-key">' + escapeHtml(t('官方仓库')) + '</span>' +
     `<span class="info-val"><a class="info-link" href="#" title="${MUXER_REPO_URL}" ` +
     `onclick="openLink('${MUXER_REPO_URL}');return false">GitHub</a></span>`
   )
@@ -1740,7 +1769,7 @@ window.checkUpdate = async function () {
   try {
     info = await CheckUpdate(true)
   } catch (e) {
-    if (status) status.textContent = t('检测失败') + ': ' + e
+    if (status) status.textContent = t('检测失败') + ': ' + t(String(e))
     btn.disabled = false
     return
   }
@@ -1797,7 +1826,7 @@ async function installUpdate(version) {
   _updateInstalling = false
   if (btn) btn.disabled = false
   if (!res.ok) {
-    status.textContent = t('更新失败') + ': ' + (res.error || t('未知错误'))
+    status.textContent = t('更新失败') + ': ' + (res.error ? t(res.error) : t('未知错误'))
     return
   }
   status.textContent = res.error || (res.mode === 'installer' ? t('安装包已启动') : t('正在重新启动'))
@@ -1845,7 +1874,8 @@ async function refreshDiskUsage() {
   let u
   try { u = await GetDiskUsage(dir) } catch (_) { hint.textContent = ''; return }
   if (!u?.available) { hint.textContent = ''; return }
-  hint.textContent = t('可用空间') + '：' + u.freeText + (u.lowWarning ? '　⚠ ' + t('空间偏低') : '')
+  hint.setAttribute('data-i18n-live', '1')
+  hint.textContent = t('可用空间') + ': ' + u.freeText + (u.lowWarning ? '  ⚠ ' + t('空间偏低') : '')
   hint.style.color = u.lowWarning ? 'var(--warn, #c77)' : ''
 }
 
@@ -1947,10 +1977,10 @@ window.exportCustomPresets = function () {
   const blob = new Blob([JSON.stringify(list, null, 2)], { type: 'application/json' })
   const a = document.createElement('a')
   a.href = URL.createObjectURL(blob)
-  a.download = 'Muxer方案.json'
+  a.download = t('Muxer方案.json')
   a.click()
   setTimeout(() => URL.revokeObjectURL(a.href), 1000)
-  toast(`已导出 ${list.length} 个方案`, 'ok')
+  toast(tf('已导出 %s 个方案', list.length), 'ok')
 }
 
 window.importCustomPresets = function () {
@@ -1973,7 +2003,7 @@ window.importCustomPresets = function () {
         if (idx >= 0) list[idx] = p; else list.push(p)
       }
       storeCustomPresets(list)
-      toast(`已导入 ${valid.length} 个方案`, 'ok')
+      toast(tf('已导入 %s 个方案', valid.length), 'ok')
     }
     reader.readAsText(f)
   }
@@ -1987,7 +2017,7 @@ window.openLink = function (url) { BrowserOpenURL(url) }
 
 window.copyCmd = function (text) {
   navigator.clipboard.writeText(text).then(() => {
-    toast('已复制: ' + text)
+    toast(t('已复制') + ': ' + text)
   }).catch(() => {
     toast('复制失败，请手动复制', 'warn')
   })
@@ -2067,7 +2097,18 @@ window.saveSubtitleAs = async function () {
   if (!outPath) return
   const entries = collectEntries()
   const ok = await SaveSubtitle(_subOriginalPath, outPath, entries)
-  toast(ok ? '字幕已另存为: ' + outPath.split('\\').pop() : '保存失败', ok ? 'ok' : 'warn')
+  toast(ok ? t('字幕已另存为') + ': ' + outPath.split('\\').pop() : t('保存失败'), ok ? 'ok' : 'warn')
+}
+
+function setSubStats(cnt, format) {
+  const el = document.getElementById('subStats')
+  if (!el) return
+  el.setAttribute('data-i18n-live', '1')
+  if (format) el.dataset.format = format
+  if (cnt != null && cnt !== '') el.dataset.count = String(cnt)
+  const n = el.dataset.count || '0'
+  const fmt = el.dataset.format || ''
+  el.textContent = fmt ? tf('共 %s 条字幕 · 格式: %s', n, fmt) : tf('共 %s 条字幕', n)
 }
 
 window.deleteSubRow = function (btn) {
@@ -2082,8 +2123,7 @@ window.deleteSubRow = function (btn) {
       r.querySelector('.sub-col-idx').textContent = idx + 1
     })
   const cnt = document.getElementById('subTableBody').querySelectorAll('.sub-row').length
-  document.getElementById('subStats').textContent =
-    document.getElementById('subStats').textContent.replace(/共 \d+ 条字幕/, `共 ${cnt} 条字幕`)
+  setSubStats(cnt)
 }
 
 
@@ -2144,7 +2184,7 @@ window.replaceAllSub = function () {
       }
     }
   })
-  toast(count > 0 ? `已替换 ${count} 处` : '未找到匹配内容', count > 0 ? 'ok' : 'warn')
+  toast(count > 0 ? tf('已替换 %s 处', count) : t('未找到匹配内容'), count > 0 ? 'ok' : 'warn')
 }
 
 
@@ -2165,10 +2205,12 @@ let _concatFiles = []
 function renderConcatList() {
   const el = document.getElementById('concatList')
   const summary = document.getElementById('concatSummary')
+  if (!el) return
   if (summary) {
+    summary.setAttribute('data-i18n-live', '1')
     summary.textContent = _concatFiles.length === 0
-      ? '暂无文件'
-      : `已添加 ${_concatFiles.length} 个文件（点击展开 / 折叠）`
+      ? t('暂无文件')
+      : tf('已添加 %s 个文件（点击展开 / 折叠）', _concatFiles.length)
   }
   if (_concatFiles.length === 0) {
     el.innerHTML = '<div class="concat-empty">暂无文件，点击"添加文件"或将视频文件拖入此处</div>'
@@ -2229,7 +2271,7 @@ window.concatAddDir = async function () {
   for (const f of files) {
     _concatFiles.push({ path: f, name: f.split('\\').pop() })
   }
-  toast(`已添加 ${files.length} 个文件（按剧集编号排序）`, 'ok')
+  toast(tf('已添加 %s 个文件（按剧集编号排序）', files.length), 'ok')
   renderConcatList()
 }
 
@@ -2544,7 +2586,7 @@ function assAlignMatrixHTML(s) {
   return order.map((n) => {
     const [jc, ai] = _assAlignFlex[n]
     const active = s.alignment === n ? 'active' : ''
-    return `<button type="button" class="ass-align-cell ${active}" onclick="assSetAlign(${n})" title="${_assAlignTitle[n]}（ASS 对齐 ${n}）" style="justify-content:${jc};align-items:${ai}"><span class="ass-align-dot"></span></button>`
+    return `<button type="button" class="ass-align-cell ${active}" onclick="assSetAlign(${n})" title="${t(_assAlignTitle[n])}" style="justify-content:${jc};align-items:${ai}"><span class="ass-align-dot"></span></button>`
   }).join('')
 }
 
@@ -2741,8 +2783,7 @@ window.selectSubEditFile = async function () {
   }
   _subMeta = entries.map(e => ({ format: e.format, assParts: e.assParts || [] }))
   renderSubTable(entries)
-  document.getElementById('subStats').textContent =
-    `共 ${entries.length} 条字幕  ·  格式: ${entries[0].format.toUpperCase()}`
+  setSubStats(entries.length, entries[0].format.toUpperCase())
   document.getElementById('subStats').classList.remove('hidden')
   document.getElementById('subSaveBtn').disabled = false
   document.getElementById('subSaveAsBtn').disabled = false
@@ -2773,7 +2814,7 @@ window.analyzeFilenames = async function () {
   btn.textContent = '分析中…'
 
   panel.classList.remove('hidden')
-  tbody.innerHTML = '<tr><td colspan="6" class="analysis-loading">AI 正在分析文件名，请稍候...</td></tr>'
+  tbody.innerHTML = '<tr><td colspan="6" class="analysis-loading">' + t('AI 正在分析文件名，请稍候...') + '</td></tr>'
   summary.textContent = ''
   issueTag.classList.add('hidden')
   issueDetail.classList.add('hidden')
@@ -2781,16 +2822,18 @@ window.analyzeFilenames = async function () {
   try {
     const result = await AnalyzeFilenames(inputDir)
     if (!result) {
-      tbody.innerHTML = '<tr><td colspan="6" class="analysis-loading" style="color:#C42B2B">分析失败，请查看日志</td></tr>'
+      tbody.innerHTML = '<tr><td colspan="6" class="analysis-loading" style="color:#C42B2B">' + t('分析失败，请查看日志') + '</td></tr>'
       return
     }
 
-    summary.textContent = result.summary || ('分析完成：' + (result.items || []).length + ' 个文件')
+    summary.setAttribute('data-i18n-live', '1')
+    summary.textContent = result.summary ? result.summary : (t('分析完成') + ': ' + tf('%s 个文件', (result.items || []).length))
 
     if (result.hasIssues) {
       issueTag.textContent = '存在命名问题'
       issueTag.classList.remove('hidden')
       if (result.issueDetail) {
+        issueDetail.setAttribute('data-i18n-live', '1')
         issueDetail.textContent = result.issueDetail
         issueDetail.classList.remove('hidden')
       }
@@ -2798,7 +2841,7 @@ window.analyzeFilenames = async function () {
 
     const items = result.items || []
     if (items.length === 0) {
-      tbody.innerHTML = '<tr><td colspan="6" class="analysis-loading">未找到文件</td></tr>'
+      tbody.innerHTML = '<tr><td colspan="6" class="analysis-loading">' + t('未找到文件') + '</td></tr>'
       return
     }
 
@@ -2808,14 +2851,14 @@ window.analyzeFilenames = async function () {
     tbody.innerHTML = items.map(item => {
       const subCell = item.subFile
         ? '<span title="' + escapeHtml(item.subFile) + '">' + escapeHtml(fnShort(item.subFile, 28)) + '</span>'
-        : '<span class="analysis-no-sub">未匹配</span>'
+        : '<span class="analysis-no-sub">' + t('未匹配') + '</span>'
 
       const epCell = item.episode
         ? '<span class="analysis-ep-tag">' + escapeHtml(item.episode) + '</span>'
         : '<span style="color:#999">—</span>'
 
       const cc     = confClass[item.confidence] || ''
-      const cLabel = confMap[item.confidence]   || item.confidence || '—'
+      const cLabel = t(confMap[item.confidence] || item.confidence || '—')
 
       const noteCell = item.note
         ? '<span style="color:#E65100" title="' + escapeHtml(item.note) + '">' + escapeHtml(item.note) + '</span>'
@@ -2843,8 +2886,8 @@ window.analyzeFilenames = async function () {
     if (applyBtn) applyBtn.style.display = ''
 
   } catch (e) {
-    tbody.innerHTML = '<tr><td colspan="6" class="analysis-loading" style="color:#C42B2B">调用失败: ' + escapeHtml(String(e)) + '</td></tr>'
-    appendLog(now(), 'error', 'AI分析失败: ' + e)
+    tbody.innerHTML = '<tr><td colspan="6" class="analysis-loading" style="color:#C42B2B">' + t('调用失败') + ': ' + escapeHtml(t(String(e))) + '</td></tr>'
+    appendLog(now(), 'error', t('AI分析失败') + ': ' + t(String(e)))
   } finally {
     btn.disabled    = false
     btn.textContent = '分析'
@@ -2879,7 +2922,7 @@ window.applyFilenameRenames = async function () {
   })
 
   if (entries.length === 0) {
-    statusEl.textContent = '没有需要重命名的条目'
+    statusEl.textContent = t('没有需要重命名的条目')
     statusEl.className   = 'analysis-rename-status rename-warn'
     return
   }
@@ -2899,24 +2942,24 @@ window.applyFilenameRenames = async function () {
     })
 
     const parts = []
-    if (ok)   parts.push(ok   + ' 个成功')
-    if (skip) parts.push(skip + ' 个跳过')
-    if (fail) parts.push(fail + ' 个失败')
-    statusEl.textContent = '重命名结果：' + parts.join('，')
+    if (ok)   parts.push(tf('%s 个成功', ok))
+    if (skip) parts.push(tf('%s 个跳过', skip))
+    if (fail) parts.push(tf('%s 个失败', fail))
+    statusEl.textContent = t('重命名结果：') + parts.join('，')
     statusEl.className   = 'analysis-rename-status ' + (fail ? 'rename-error' : ok ? 'rename-ok' : 'rename-warn')
 
     results.filter(r => !r.ok && !r.skipped).forEach(r => {
-      appendLog(now(), 'error', '重命名失败 [' + r.oldName + ']: ' + r.err)
+      appendLog(now(), 'error', t('重命名失败') + ' [' + r.oldName + ']: ' + r.err)
     })
     results.filter(r => r.skipped && r.err).forEach(r => {
-      appendLog(now(), 'warn', '重命名跳过 [' + r.oldName + ']: ' + r.err)
+      appendLog(now(), 'warn', t('重命名跳过') + ' [' + r.oldName + ']: ' + r.err)
     })
-    if (ok) appendLog(now(), 'info', '批量重命名完成，成功 ' + ok + ' 个')
+    if (ok) appendLog(now(), 'info', t('批量重命名完成，成功') + ' ' + tf('%s 个', ok))
 
   } catch (e) {
-    statusEl.textContent = '调用失败: ' + String(e)
+    statusEl.textContent = t('调用失败') + ': ' + t(String(e))
     statusEl.className   = 'analysis-rename-status rename-error'
-    appendLog(now(), 'error', '应用重命名失败: ' + e)
+    appendLog(now(), 'error', t('应用重命名失败') + ': ' + e)
   } finally {
     applyBtn.disabled    = false
     applyBtn.textContent = '应用重命名'
@@ -3006,7 +3049,7 @@ window.startWatermark = async function () {
       webCodec:       document.getElementById('wmWebCodec').value,
     })
   } catch (e) {
-    wmLog('error', '调用失败: ' + e)
+    wmLog('error', t('调用失败') + ': ' + t(String(e)))
   } finally {
     _wmProcessing = false
     setWmProcessing(false)
@@ -3042,7 +3085,7 @@ window.packWatermarkOutput = async function () {
   try {
     await PackWatermarkOutput(outputDir)
   } catch (e) {
-    wmLog('error', '调用失败: ' + e)
+    wmLog('error', t('调用失败') + ': ' + t(String(e)))
   } finally {
     _wmProcessing = false
     setWmProcessing(false)
@@ -3093,7 +3136,7 @@ window.startDedup = async function () {
       autoOpenOutput: document.getElementById('dedupAutoOpen').checked,
     })
   } catch (e) {
-    dedupLog('error', '调用失败: ' + e)
+    dedupLog('error', t('调用失败') + ': ' + t(String(e)))
   } finally {
     _dedupProcessing = false
     setDedupProcessing(false)
@@ -3122,5 +3165,24 @@ window.stopDedup = async function () {
 function dedupLog(level, msg) {
   appendLogTo(document.getElementById('dedupLogArea'), now(), level, msg)
 }
+
+document.addEventListener('muxer-lang', () => {
+  applyYearPlaceholder()
+  const stats = document.getElementById('subStats')
+  if (stats && stats.dataset.count) setSubStats(stats.dataset.count, stats.dataset.format)
+  if (document.getElementById('concatList')) renderConcatList()
+  if (document.getElementById('historyList')) renderHistory()
+  if (_lastScanResult) fillAudioTracks(_lastScanResult)
+  const gpuEl = document.getElementById('gpuInfo')
+  if (gpuEl && gpuEl.getAttribute('data-i18n-live')) {
+    gpuEl.textContent = t('显卡') + ': ' + (_gpuRaw ? _gpuRaw.replace(/\n/g, '  |  ') : t('未检测到'))
+  }
+  const about = document.getElementById('aboutInfo')
+  if (about && about.getAttribute('data-i18n-live')) loadAppInfo()
+  const cap = document.getElementById('capabilityList')
+  if (cap && cap.innerHTML) CheckCapabilities().then(renderCapabilities).catch(() => {})
+  const hint = document.getElementById('diskUsageHint')
+  if (hint && hint.textContent) refreshDiskUsage()
+})
 
 whenWailsReady(startApp)
