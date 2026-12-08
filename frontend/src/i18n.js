@@ -97,16 +97,29 @@ function paint() {
   const sel = document.getElementById('langSelect')
   if (sel && sel.value !== current) sel.value = current
   document.documentElement.lang = current
-  document.dispatchEvent(new CustomEvent('muxer-lang'))
+}
+
+function translateTree() {
+  const root = document.body
+  if (!root) return
+  if (watcher) watcher.disconnect()
+  busy = true
+  mark(root)
+  paint()
+  busy = false
+}
+
+function armWatcher() {
+  if (!watcher || !document.body || current === 'zh-CN') return
+  watcher.observe(document.body, { childList: true, subtree: true, characterData: true })
 }
 
 export function applyLanguage(lang, persist) {
   current = lang === 'zh-TW' || lang === 'en' ? lang : 'zh-CN'
   pack = PACKS[current] || {}
-  busy = true
-  mark(document.body)
-  paint()
-  busy = false
+  translateTree()
+  document.dispatchEvent(new CustomEvent('muxer-lang'))
+  armWatcher()
   if (persist) {
     try { localStorage.setItem('muxer-lang', current) } catch (_) {}
     SetLanguage(current).catch(() => {})
@@ -120,16 +133,14 @@ export async function initLanguage() {
   } catch (_) {
     try { lang = localStorage.getItem('muxer-lang') || 'zh-CN' } catch (_) {}
   }
+  if (!watcher) {
+    watcher = new MutationObserver(() => {
+      if (busy || current === 'zh-CN') return
+      translateTree()
+      armWatcher()
+    })
+  }
   applyLanguage(lang, false)
-  if (watcher) return
-  watcher = new MutationObserver(() => {
-    if (busy || current === 'zh-CN') return
-    busy = true
-    mark(document.body)
-    paint()
-    busy = false
-  })
-  watcher.observe(document.body, { childList: true, subtree: true, characterData: true })
 }
 
 window.setLanguage = (lang) => applyLanguage(lang, true)
