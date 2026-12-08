@@ -648,38 +648,38 @@ func (a *App) PackWatermarkOutput(outputDir string) bool {
 	}
 	st, err := os.Stat(outputDir)
 	if err != nil || !st.IsDir() {
-		a.log("error", "输出目录不存在: "+outputDir)
+		a.logf("error", "输出目录不存在: %s", outputDir)
 		return false
 	}
 
 	if n := wmRemoveRootLogFiles(outputDir); n > 0 {
-		a.log("info", fmt.Sprintf("清理根目录日志 %d 个", n))
+		a.logf("info", "清理根目录日志 %d 个", n)
 	}
 
 	products, stats := wmCollectBatch(outputDir)
 	if stats.logsRemoved > 0 {
-		a.log("info", fmt.Sprintf("清理日志 %d 个", stats.logsRemoved))
+		a.logf("info", "清理日志 %d 个", stats.logsRemoved)
 	}
 	if stats.tempsRemoved > 0 {
-		a.log("info", fmt.Sprintf("清理临时文件 %d 个", stats.tempsRemoved))
+		a.logf("info", "清理临时文件 %d 个", stats.tempsRemoved)
 	}
 	if stats.tempsKept > 0 {
-		a.log("warn", fmt.Sprintf("临时文件 %d 个无对应成品，已保留", stats.tempsKept))
+		a.logf("warn", "临时文件 %d 个无对应成品，已保留", stats.tempsKept)
 	}
 	if stats.dirsRemoved > 0 {
-		a.log("info", fmt.Sprintf("清理空目录 %d 个", stats.dirsRemoved))
+		a.logf("info", "清理空目录 %d 个", stats.dirsRemoved)
 	}
 	if stats.dirsRenamed > 0 || stats.filesRenamed > 0 {
-		a.log("info", fmt.Sprintf("清理特殊字符 目录 %d / 文件 %d", stats.dirsRenamed, stats.filesRenamed))
+		a.logf("info", "清理特殊字符 目录 %d / 文件 %d", stats.dirsRenamed, stats.filesRenamed)
 	}
 	if stats.cleanFailed > 0 {
-		a.log("warn", fmt.Sprintf("改名冲突 %d 个，保持原名", stats.cleanFailed))
+		a.logf("warn", "改名冲突 %d 个，保持原名", stats.cleanFailed)
 	}
 	if stats.existing > 0 {
-		a.log("info", fmt.Sprintf("已有日期目录 %d 个，跳过", stats.existing))
+		a.logf("info", "已有日期目录 %d 个，跳过", stats.existing)
 	}
 	if stats.legacyBins > 0 {
-		a.log("warn", fmt.Sprintf("旧式包目录 %d 个，原样保留", stats.legacyBins))
+		a.logf("warn", "旧式包目录 %d 个，原样保留", stats.legacyBins)
 	}
 	if len(products) == 0 {
 		a.log("warn", "无待汇总成品")
@@ -697,11 +697,11 @@ func (a *App) PackWatermarkOutput(outputDir string) bool {
 	batchName, bumped := wmUniqueDirName(outputDir, wmStampBatchName(time.Now(), len(products)))
 	batchDir := filepath.Join(outputDir, batchName)
 	if err := os.MkdirAll(batchDir, 0755); err != nil {
-		a.log("error", "创建日期目录 "+batchName+" 失败: "+err.Error())
+		a.logf("error", "创建日期目录 %s 失败: %s", batchName, err.Error())
 		return false
 	}
 	if bumped {
-		a.log("warn", "同名日期目录已存在，改用 "+batchName)
+		a.logf("warn", "同名日期目录已存在，改用 %s", batchName)
 	}
 	packNames := wmAllocPackFolders(batchDir, 1, bins)
 	if len(packNames) != len(bins) {
@@ -710,14 +710,13 @@ func (a *App) PackWatermarkOutput(outputDir string) bool {
 		return false
 	}
 
-	a.log("info", fmt.Sprintf("汇总 %d 个成品 · %d 个主播 · %s\\ / %d 包",
-		len(products), len(clusters), batchName, len(bins)))
+	a.logf("info", "汇总 %d 个成品 · %d 个主播 · %s\\ / %d 包", len(products), len(clusters), batchName, len(bins))
 	for i, bin := range bins {
 		sum := wmClusterSummary(clusters, bin)
 		if sum != "" {
-			a.log("info", fmt.Sprintf("  %s · %d 个 · %s", packNames[i], len(bin), sum))
+			a.logf("info", "  %s · %d 个 · %s", packNames[i], len(bin), sum)
 		} else {
-			a.log("info", fmt.Sprintf("  %s · %d 个", packNames[i], len(bin)))
+			a.logf("info", "  %s · %d 个", packNames[i], len(bin))
 		}
 	}
 
@@ -734,7 +733,7 @@ moving:
 		packName := packNames[i]
 		packDir := filepath.Join(batchDir, packName)
 		if err := os.MkdirAll(packDir, 0755); err != nil {
-			a.log("error", "创建目录 "+packName+" 失败: "+err.Error())
+			a.logf("error", "创建目录 %s 失败: %s", packName, err.Error())
 			failed += len(bin)
 			done += len(bin)
 			continue
@@ -751,14 +750,14 @@ moving:
 			src := filepath.Join(outputDir, name)
 			dst := filepath.Join(packDir, name)
 			if _, err := os.Stat(dst); err == nil {
-				a.log("error", "目标已存在，跳过: "+packName+"\\"+name)
+				a.logf("error", "目标已存在，跳过: %s\\%s", packName, name)
 				failed++
 				done++
 				a.emit("progress", map[string]interface{}{"pct": done * 100 / total, "speed": ""})
 				continue
 			}
 			if err := os.Rename(src, dst); err != nil {
-				a.log("error", "移动失败 "+name+" → "+packName+": "+err.Error())
+				a.logf("error", "移动失败 %s → %s: %s", name, packName, err.Error())
 				failed++
 			} else {
 				moved++
@@ -775,19 +774,19 @@ moving:
 	if a.stopped.Load() {
 		wmRemoveEmptyDirs(batchDir)
 		wmRemoveIfEmpty(batchDir)
-		a.log("warn", fmt.Sprintf("中止 · 移动 %d / 失败 %d", moved, failed))
+		a.logf("warn", "中止 · 移动 %d / 失败 %d", moved, failed)
 		return moved > 0
 	}
 	wmRemoveEmptyDirs(batchDir)
 	if _, serr := os.Stat(batchDir); serr != nil {
 		os.Remove(batchDir)
-		a.log("error", fmt.Sprintf("无成品移入 %s · 失败 %d", batchName, failed))
+		a.logf("error", "无成品移入 %s · 失败 %d", batchName, failed)
 		return false
 	}
 	if failed > 0 {
-		a.log("warn", fmt.Sprintf("汇总 %s · 移动 %d / 失败 %d", batchName, moved, failed))
+		a.logf("warn", "汇总 %s · 移动 %d / 失败 %d", batchName, moved, failed)
 		return moved > 0
 	}
-	a.log("ok", fmt.Sprintf("汇总 %s\\ · %d 个成品 / %d 包", batchName, moved, len(packNames)))
+	a.logf("ok", "汇总 %s\\ · %d 个成品 / %d 包", batchName, moved, len(packNames))
 	return true
 }

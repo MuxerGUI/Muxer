@@ -126,6 +126,10 @@ export function GetFFmpegInfo() {
   return window['go']['main']['App']['GetFFmpegInfo']();
 }
 
+export function GetLanguage() {
+  return window['go']['main']['App']['GetLanguage']();
+}
+
 export function GetQueue() {
   return window['go']['main']['App']['GetQueue']();
 }
@@ -248,6 +252,10 @@ export function SelectSubtitleFile(arg1) {
 
 export function SelectVideoFile(arg1) {
   return window['go']['main']['App']['SelectVideoFile'](arg1);
+}
+
+export function SetLanguage(arg1) {
+  return window['go']['main']['App']['SetLanguage'](arg1);
 }
 
 export function ShiftSubtitleFile(arg1, arg2, arg3) {

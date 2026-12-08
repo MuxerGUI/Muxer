@@ -204,14 +204,14 @@ func (a *App) saveKeysJSON(target string, raw map[string]interface{}) (string, b
 	if err := writeKeysJSON(target, raw); err == nil {
 		return target, true
 	} else {
-		a.log("warn", "写入 "+filepath.Base(target)+" 失败: "+err.Error())
+		a.logf("warn", "写入 %s 失败: %s", filepath.Base(target), err.Error())
 	}
 	alt := configDirKeysPath()
 	if alt != "" && !strings.EqualFold(alt, target) {
 		if err := writeKeysJSON(alt, raw); err == nil {
 			return alt, true
 		} else {
-			a.log("error", "写入 "+alt+" 失败: "+err.Error())
+			a.logf("error", "写入 %s 失败: %s", alt, err.Error())
 			return "", false
 		}
 	}
@@ -345,7 +345,7 @@ func (a *App) SaveBrandConfig(c BrandConfig) bool {
 	keysFilePresent = true
 	loadedKeysPath = saved
 
-	a.log("ok", "品牌配置已保存 → "+saved)
+	a.logf("ok", "品牌配置已保存 → %s", saved)
 	return true
 }
 
@@ -417,7 +417,7 @@ func (a *App) SaveAIConfig(c AIConfigSave) bool {
 	provider := normalizeProviderID(rawProvider)
 	if provider == "" {
 		if rawProvider != "" {
-			a.log("error", "AI 提供商不支持: "+rawProvider)
+			a.logf("error", "AI 提供商不支持: %s", rawProvider)
 			return false
 		}
 		provider = aiProvider()
@@ -471,7 +471,7 @@ func (a *App) SaveAIConfig(c AIConfigSave) bool {
 	}
 	keysFilePresent = true
 	loadedKeysPath = saved
-	a.log("ok", "AI 配置 → "+saved+" · "+aiProviderLabel())
+	a.logf("ok", "AI 配置 → %s · %s", saved, aiProviderLabel())
 	return true
 }
 

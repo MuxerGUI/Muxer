@@ -52,7 +52,7 @@ func (a *App) QwenASRTranscribe(inputPath, outputDir, language, dashKey, ossID, 
 
 	info, err := os.Stat(inputPath)
 	if err != nil {
-		a.log("error", "无法访问路径: "+inputPath)
+		a.logf("error", "无法访问路径: %s", inputPath)
 		return false
 	}
 
@@ -65,9 +65,9 @@ func (a *App) QwenASRTranscribe(inputPath, outputDir, language, dashKey, ossID, 
 			return false
 		}
 		files = dedupBasenames(files, func(kept, dropped string) {
-			a.log("warn", "同名跳过: "+filepath.Base(dropped))
+			a.logf("warn", "同名跳过: %s", filepath.Base(dropped))
 		})
-		a.log("info", fmt.Sprintf("批量 %d 个文件", len(files)))
+		a.logf("info", "批量 %d 个文件", len(files))
 	} else {
 		files = []string{inputPath}
 	}
@@ -79,14 +79,14 @@ func (a *App) QwenASRTranscribe(inputPath, outputDir, language, dashKey, ossID, 
 			return false
 		}
 		if len(files) > 1 {
-			a.log("info", fmt.Sprintf("── [%d/%d] %s ──", i+1, len(files), filepath.Base(videoFile)))
+			a.logf("info", "── [%d/%d] %s ──", i+1, len(files), filepath.Base(videoFile))
 		}
 		if !a.qwenASRSingle(videoFile, outputDir, language, aiCorrect) {
 			allOK = false
 		}
 	}
 	if len(files) > 1 {
-		a.log("info", fmt.Sprintf("批量转字幕完成，共 %d 个文件", len(files)))
+		a.logf("info", "批量转字幕完成，共 %d 个文件", len(files))
 	}
 	return allOK
 }
@@ -95,7 +95,7 @@ func (a *App) qwenASRSingle(videoFile, outputDir, language string, aiCorrect boo
 	stem := strings.TrimSuffix(filepath.Base(videoFile), filepath.Ext(videoFile))
 	outFile := filepath.Join(outputDir, stem+".srt")
 
-	a.log("info", fmt.Sprintf("转字幕 %s", filepath.Base(videoFile)))
+	a.logf("info", "转字幕 %s", filepath.Base(videoFile))
 	a.log("info", "提取音频")
 
 	tempAudio := filepath.Join(filepath.Dir(videoFile), fmt.Sprintf("muxer_asr_%d.mp3", time.Now().UnixNano()))
@@ -109,7 +109,7 @@ func (a *App) qwenASRSingle(videoFile, outputDir, language string, aiCorrect boo
 	cmd := exec.Command(ffArgs[0], ffArgs[1:]...)
 	hideWindow(cmd)
 	if out, err := cmd.CombinedOutput(); err != nil {
-		a.log("error", "提取音频失败: "+strings.TrimSpace(string(out)))
+		a.logf("error", "提取音频失败: %s", strings.TrimSpace(string(out)))
 		return false
 	}
 
@@ -118,7 +118,7 @@ func (a *App) qwenASRSingle(videoFile, outputDir, language string, aiCorrect boo
 		a.log("error", "提取的音频文件为空")
 		return false
 	}
-	a.log("info", fmt.Sprintf("音频 %.1f MB，上传 OSS", float64(audioInfo.Size())/1024/1024))
+	a.logf("info", "音频 %.1f MB，上传 OSS", float64(audioInfo.Size())/1024/1024)
 
 	safeKey := reNonASCIIKey.ReplaceAllString(stem, "_")
 	if len(safeKey) > 80 {
@@ -126,12 +126,12 @@ func (a *App) qwenASRSingle(videoFile, outputDir, language string, aiCorrect boo
 	}
 	objectKey := fmt.Sprintf("temp/%d_%s.mp3", time.Now().UnixNano(), safeKey)
 	if err := ossUploadFile(tempAudio, objectKey); err != nil {
-		a.log("error", "上传 OSS 失败: "+err.Error())
+		a.logf("error", "上传 OSS 失败: %s", err.Error())
 		return false
 	}
 	defer func() {
 		if derr := ossDeleteObject(objectKey); derr != nil {
-			a.log("warn", fmt.Sprintf("云端临时音频删除失败: %v", derr))
+			a.logf("warn", "云端临时音频删除失败: %v", derr)
 		}
 	}()
 
@@ -143,10 +143,10 @@ func (a *App) qwenASRSingle(videoFile, outputDir, language string, aiCorrect boo
 		Language: language,
 		MaxWait:  20 * time.Minute,
 		OnSubmitted: func(taskID string) {
-			a.log("info", fmt.Sprintf("任务 %s", shortTaskID(taskID)))
+			a.logf("info", "任务 %s", shortTaskID(taskID))
 		},
 		OnWaiting: func(elapsed time.Duration) {
-			a.log("info", fmt.Sprintf("识别中 %d 秒", int(elapsed.Seconds())))
+			a.logf("info", "识别中 %d 秒", int(elapsed.Seconds()))
 		},
 	})
 	if err != nil {
@@ -165,8 +165,7 @@ func (a *App) qwenASRSingle(videoFile, outputDir, language string, aiCorrect boo
 	transcriptionURL := asr.TranscriptionURL
 	if asr.AudioSeconds > 0 {
 		cost := float64(asr.AudioSeconds) * 0.00022
-		a.log("info", fmt.Sprintf("识别完成 %s · ¥%.2f",
-			describeAudioDuration(asr.AudioSeconds), cost))
+		a.logf("info", "识别完成 %s · ¥%.2f", describeAudioDuration(asr.AudioSeconds), cost)
 	} else {
 		a.log("info", "识别完成")
 	}
@@ -174,7 +173,7 @@ func (a *App) qwenASRSingle(videoFile, outputDir, language string, aiCorrect boo
 	a.log("info", "下载转写结果")
 	trResp, err := http.Get(transcriptionURL)
 	if err != nil {
-		a.log("error", "下载转写结果失败: "+err.Error())
+		a.logf("error", "下载转写结果失败: %s", err.Error())
 		return false
 	}
 	defer trResp.Body.Close()
@@ -196,7 +195,7 @@ func (a *App) qwenASRSingle(videoFile, outputDir, language string, aiCorrect boo
 		} `json:"transcripts"`
 	}
 	if err := json.NewDecoder(trResp.Body).Decode(&transcription); err != nil {
-		a.log("error", "解析转写结果失败: "+err.Error())
+		a.logf("error", "解析转写结果失败: %s", err.Error())
 		return false
 	}
 
@@ -237,10 +236,10 @@ func (a *App) qwenASRSingle(videoFile, outputDir, language string, aiCorrect boo
 	}
 	count, err := writeASRSRT(outFile, segments)
 	if err != nil {
-		a.log("error", "创建字幕文件失败: "+err.Error())
+		a.logf("error", "创建字幕文件失败: %s", err.Error())
 		return false
 	}
-	a.log("ok", fmt.Sprintf("字幕 %d 条 → %s", count, filepath.Base(outFile)))
+	a.logf("ok", "字幕 %d 条 → %s", count, filepath.Base(outFile))
 
 	if aiCorrect {
 		a.asrPostCorrect(outFile)

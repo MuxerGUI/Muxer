@@ -147,10 +147,10 @@ func (a *App) whisperxSaveRunLog(outputDir, stem string, out []byte, failed bool
 	}
 	path := filepath.Join(outputDir, name)
 	if err := os.WriteFile(path, out, 0644); err != nil {
-		a.log("warn", "保存运行日志失败: "+err.Error())
+		a.logf("warn", "保存运行日志失败: %s", err.Error())
 		return
 	}
-	a.log("info", "运行日志已保存: "+name)
+	a.logf("info", "运行日志已保存: %s", name)
 }
 
 func (a *App) extractWhisperxAudio(videoFile string) (wavPath string, err error) {
@@ -187,21 +187,21 @@ func (a *App) CheckWhisperX(pythonPath, httpProxy, modelDir string) bool {
 	hideWindow(cmd)
 	out, err := cmd.CombinedOutput()
 	if err != nil {
-		a.log("warn", "WhisperX 未就绪: "+strings.TrimSpace(decodeGBK(out)))
+		a.logf("warn", "WhisperX 未就绪: %s", strings.TrimSpace(decodeGBK(out)))
 		return false
 	}
 	ver := strings.TrimSpace(string(out))
 	if ver == "" {
 		ver = "已安装"
 	}
-	a.log("ok", fmt.Sprintf("WhisperX %s · %s", ver, whisperxModel))
+	a.logf("ok", "WhisperX %s · %s", ver, whisperxModel)
 	return true
 }
 
 func (a *App) WhisperXASRTranscribe(inputPath, outputDir, language, pythonPath, httpProxy, modelDir string, aiCorrect bool) (ok bool) {
 	defer func() {
 		if r := recover(); r != nil {
-			a.log("error", fmt.Sprintf("WhisperX 内部错误: %v", r))
+			a.logf("error", "WhisperX 内部错误: %v", r)
 			ok = false
 		}
 	}()
@@ -231,7 +231,7 @@ func (a *App) WhisperXASRTranscribe(inputPath, outputDir, language, pythonPath, 
 
 	info, err := os.Stat(inputPath)
 	if err != nil {
-		a.log("error", "无法访问路径: "+inputPath)
+		a.logf("error", "无法访问路径: %s", inputPath)
 		return false
 	}
 
@@ -244,9 +244,9 @@ func (a *App) WhisperXASRTranscribe(inputPath, outputDir, language, pythonPath, 
 			return false
 		}
 		files = dedupBasenames(files, func(kept, dropped string) {
-			a.log("warn", "同名跳过: "+filepath.Base(dropped))
+			a.logf("warn", "同名跳过: %s", filepath.Base(dropped))
 		})
-		a.log("info", fmt.Sprintf("批量 %d 个文件", len(files)))
+		a.logf("info", "批量 %d 个文件", len(files))
 	} else {
 		files = []string{inputPath}
 	}
@@ -258,14 +258,14 @@ func (a *App) WhisperXASRTranscribe(inputPath, outputDir, language, pythonPath, 
 			return false
 		}
 		if len(files) > 1 {
-			a.log("info", fmt.Sprintf("── [%d/%d] %s ──", i+1, len(files), filepath.Base(videoFile)))
+			a.logf("info", "── [%d/%d] %s ──", i+1, len(files), filepath.Base(videoFile))
 		}
 		if !a.whisperxSingle(videoFile, outputDir, language, py, httpProxy, modelDir, aiCorrect) {
 			allOK = false
 		}
 	}
 	if len(files) > 1 {
-		a.log("info", fmt.Sprintf("批量转字幕完成，共 %d 个文件", len(files)))
+		a.logf("info", "批量转字幕完成，共 %d 个文件", len(files))
 	}
 	return allOK
 }
@@ -274,12 +274,12 @@ func (a *App) whisperxSingle(videoFile, outputDir, language, pythonPath, httpPro
 	stem := strings.TrimSuffix(filepath.Base(videoFile), filepath.Ext(videoFile))
 	outFile := filepath.Join(outputDir, stem+".srt")
 
-	a.log("info", fmt.Sprintf("WhisperX %s · %s", whisperxModel, filepath.Base(videoFile)))
+	a.logf("info", "WhisperX %s · %s", whisperxModel, filepath.Base(videoFile))
 	a.log("info", "提取音频")
 
 	tempAudio, err := a.extractWhisperxAudio(videoFile)
 	if err != nil {
-		a.log("error", "提取音频失败: "+err.Error())
+		a.logf("error", "提取音频失败: %s", err.Error())
 		return false
 	}
 	defer os.Remove(tempAudio)
@@ -300,7 +300,7 @@ func (a *App) whisperxSingle(videoFile, outputDir, language, pythonPath, httpPro
 		return false
 	}
 
-	a.log("info", fmt.Sprintf("识别 %s", whisperxModel))
+	a.logf("info", "识别 %s", whisperxModel)
 
 	buildArgs := func(lang string, beamSize, batchSize int) []string {
 		args := []string{
@@ -339,7 +339,7 @@ func (a *App) whisperxSingle(videoFile, outputDir, language, pythonPath, httpPro
 				return out, err
 			}
 			if i < len(cfgs)-1 {
-				a.log("warn", fmt.Sprintf("显存不足，降档重试 beam=%d batch=%d", cfgs[i+1][0], cfgs[i+1][1]))
+				a.logf("warn", "显存不足，降档重试 beam=%d batch=%d", cfgs[i+1][0], cfgs[i+1][1])
 			} else {
 				a.log("error", "显存不足，最低档仍失败")
 			}
@@ -364,13 +364,13 @@ func (a *App) whisperxSingle(videoFile, outputDir, language, pythonPath, httpPro
 		lower := strings.ToLower(errStr)
 		switch {
 		case strings.Contains(lower, "torchcodec"):
-			a.log("error", "WhisperX 失败: "+errStr)
+			a.logf("error", "WhisperX 失败: %s", errStr)
 			a.log("info", "pip install torchcodec")
 		case whisperxIsNoAlignModelErr(out):
-			a.log("error", "WhisperX 失败: "+errStr)
+			a.logf("error", "WhisperX 失败: %s", errStr)
 			a.log("info", "指定语言后重试")
 		default:
-			a.log("error", "WhisperX 失败: "+errStr)
+			a.logf("error", "WhisperX 失败: %s", errStr)
 		}
 		return false
 	}
@@ -380,7 +380,7 @@ func (a *App) whisperxSingle(videoFile, outputDir, language, pythonPath, httpPro
 		if reseg := resegmentWhisperxJSON(jsonData); len(reseg) > 0 {
 			if wErr := os.WriteFile(outFile, []byte(buildSRTFromEntries(reseg)), 0644); wErr == nil {
 				resegOK = true
-				a.log("info", fmt.Sprintf("句子重组 %d 条", len(reseg)))
+				a.logf("info", "句子重组 %d 条", len(reseg))
 			}
 		}
 	}
@@ -388,14 +388,14 @@ func (a *App) whisperxSingle(videoFile, outputDir, language, pythonPath, httpPro
 		if _, statErr := os.Stat(tempSrt); statErr == nil {
 			_ = os.Remove(outFile)
 			if renameErr := os.Rename(tempSrt, outFile); renameErr != nil {
-				a.log("error", "重命名输出字幕失败: "+renameErr.Error())
+				a.logf("error", "重命名输出字幕失败: %s", renameErr.Error())
 				return false
 			}
 		}
 	}
 
 	if _, err := os.Stat(outFile); err != nil {
-		a.log("error", "未找到输出字幕: "+filepath.Base(outFile))
+		a.logf("error", "未找到输出字幕: %s", filepath.Base(outFile))
 		return false
 	}
 	raw, err := os.ReadFile(outFile)
@@ -408,7 +408,7 @@ func (a *App) whisperxSingle(videoFile, outputDir, language, pythonPath, httpPro
 		a.log("error", "字幕文件为空或格式异常")
 		return false
 	}
-	a.log("ok", fmt.Sprintf("字幕 %d 条 → %s", len(entries), filepath.Base(outFile)))
+	a.logf("ok", "字幕 %d 条 → %s", len(entries), filepath.Base(outFile))
 	if aiCorrect {
 		a.asrPostCorrect(outFile)
 	} else {

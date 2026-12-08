@@ -193,7 +193,7 @@ func buildSRTFromEntries(entries []SubtitleEntry) string {
 func (a *App) asrPostCorrect(srtPath string) {
 	raw, err := os.ReadFile(srtPath)
 	if err != nil {
-		a.log("warn", "读取字幕文件失败，跳过 AI 修正: "+err.Error())
+		a.logf("warn", "读取字幕文件失败，跳过 AI 修正: %s", err.Error())
 		return
 	}
 
@@ -206,29 +206,29 @@ func (a *App) asrPostCorrect(srtPath string) {
 	before := len(entries)
 	entries = collapseASRRepetitions(entries)
 	if removed := before - len(entries); removed > 0 {
-		a.log("info", fmt.Sprintf("折叠重复 %d 条", removed))
+		a.logf("info", "折叠重复 %d 条", removed)
 	}
 	before = len(entries)
 	entries = dropEdgeHallucinations(entries)
 	if removed := before - len(entries); removed > 0 {
-		a.log("info", fmt.Sprintf("清理片头片尾幻觉 %d 条", removed))
+		a.logf("info", "清理片头片尾幻觉 %d 条", removed)
 	}
 	before = len(entries)
 	entries = dropASRHallucinations(entries)
 	if removed := before - len(entries); removed > 0 {
-		a.log("info", fmt.Sprintf("剔除超语速幻觉 %d 条", removed))
+		a.logf("info", "剔除超语速幻觉 %d 条", removed)
 	}
 	before = len(entries)
 	entries = mergeShortASREntries(entries)
 	if merged := before - len(entries); merged > 0 {
-		a.log("info", fmt.Sprintf("合并碎句 %d 条", merged))
+		a.logf("info", "合并碎句 %d 条", merged)
 	}
 	if len(entries) == 0 {
 		a.log("warn", "规整后字幕为空，跳过 AI 修正")
 		return
 	}
 	if adjusted := enforceASRTiming(entries); adjusted > 0 {
-		a.log("info", fmt.Sprintf("规整时长 %d 条", adjusted))
+		a.logf("info", "规整时长 %d 条", adjusted)
 	}
 
 	texts := make([]string, len(entries))
@@ -249,15 +249,15 @@ func (a *App) asrPostCorrect(srtPath string) {
 	if apiKey == "" {
 		a.log("warn", "未配置 AI Key，仅输出规整字幕")
 		if werr := os.WriteFile(outFile, []byte(buildSRTFromEntries(entries)), 0644); werr != nil {
-			a.log("warn", "写入失败: "+werr.Error())
+			a.logf("warn", "写入失败: %s", werr.Error())
 			return
 		}
-		a.log("ok", "字幕 → "+filepath.Base(outFile))
+		a.logf("ok", "字幕 → %s", filepath.Base(outFile))
 		a.asrSelfCheckReport(outFile)
 		return
 	}
 
-	a.log("info", fmt.Sprintf("%s 语义修正 %d 条", aiProviderLabel(), len(entries)))
+	a.logf("info", "%s 语义修正 %d 条", aiProviderLabel(), len(entries))
 
 	const maxSplitDepth = 4
 	const contextLines = 5
@@ -287,7 +287,7 @@ func (a *App) asrPostCorrect(srtPath string) {
 		}
 		if depth >= maxSplitDepth || len(batch) <= 5 {
 			if depth == 0 {
-				a.log("warn", fmt.Sprintf("%s 修正失败 %d 条，逐条重试", aiProviderLabel(), len(batch)))
+				a.logf("warn", "%s 修正失败 %d 条，逐条重试", aiProviderLabel(), len(batch))
 			}
 			fallback := make([]string, len(batch))
 			kept := 0
@@ -308,13 +308,13 @@ func (a *App) asrPostCorrect(srtPath string) {
 				}
 			}
 			if kept > 0 {
-				a.log("warn", fmt.Sprintf("保留原文 %d 条", kept))
+				a.logf("warn", "保留原文 %d 条", kept)
 			}
 			return fallback, nil
 		}
 		mid := len(batch) / 2
 		if depth == 0 {
-			a.log("warn", fmt.Sprintf("%s 修正失败 %d 条，拆分重试", aiProviderLabel(), len(batch)))
+			a.logf("warn", "%s 修正失败 %d 条，拆分重试", aiProviderLabel(), len(batch))
 		}
 		left, errL := correctWithSplit(batch[:mid], depth+1)
 		if errL != nil {
@@ -329,7 +329,7 @@ func (a *App) asrPostCorrect(srtPath string) {
 
 	srtFile, ferr := os.Create(outFile)
 	if ferr != nil {
-		a.log("warn", "创建修正文件失败: "+ferr.Error())
+		a.logf("warn", "创建修正文件失败: %s", ferr.Error())
 		return
 	}
 
@@ -338,7 +338,7 @@ func (a *App) asrPostCorrect(srtPath string) {
 	writeOK := true
 	for start := 0; start < len(texts); start += batchSize {
 		if a.stopped.Load() {
-			a.log("warn", aiProviderLabel()+" 修正已取消")
+			a.logf("warn", "%s 修正已取消", aiProviderLabel())
 			writeOK = false
 			break
 		}
@@ -352,9 +352,9 @@ func (a *App) asrPostCorrect(srtPath string) {
 		results, batchErr := correctWithSplit(batch, 0)
 		if batchErr != nil {
 			if isCancelled(batchErr) {
-				a.log("warn", aiProviderLabel()+" 修正已取消")
+				a.logf("warn", "%s 修正已取消", aiProviderLabel())
 			} else {
-				a.log("warn", "修正失败，保留原始 ASR: "+batchErr.Error())
+				a.logf("warn", "修正失败，保留原始 ASR: %s", batchErr.Error())
 			}
 			writeOK = false
 			break
@@ -384,7 +384,7 @@ func (a *App) asrPostCorrect(srtPath string) {
 			fmt.Fprintf(srtFile, "%d\n%s --> %s\n%s\n\n", globalIdx, e.Start, e.End, biLines[i])
 			globalIdx++
 		}
-		a.log("info", fmt.Sprintf("修正进度 %d / %d", end, len(entries)))
+		a.logf("info", "修正进度 %d / %d", end, len(entries))
 	}
 
 	srtFile.Close()
@@ -393,7 +393,7 @@ func (a *App) asrPostCorrect(srtPath string) {
 		return
 	}
 
-	a.log("ok", fmt.Sprintf("%s 修正 → %s", chatProviderUsed(), filepath.Base(outFile)))
+	a.logf("ok", "%s 修正 → %s", chatProviderUsed(), filepath.Base(outFile))
 	a.asrSelfCheckReport(outFile)
 }
 
@@ -514,12 +514,12 @@ func (a *App) asrSelfCheckReport(subPath string) {
 
 	reportPath := strings.TrimSuffix(subPath, filepath.Ext(subPath)) + ".自检报告.txt"
 	if err := os.WriteFile(reportPath, []byte(b.String()), 0644); err != nil {
-		a.log("warn", "写自检报告失败: "+err.Error())
+		a.logf("warn", "写自检报告失败: %s", err.Error())
 		return
 	}
 	if len(issues) == 0 {
 		a.log("ok", "自检通过")
 	} else {
-		a.log("info", fmt.Sprintf("自检 %d 条可疑 · %s", len(issues), filepath.Base(reportPath)))
+		a.logf("info", "自检 %d 条可疑 · %s", len(issues), filepath.Base(reportPath))
 	}
 }

@@ -41,6 +41,7 @@ type App struct {
 
 	keepSourceFlag atomic.Bool
 	decodeErrs     atomic.Int64
+	uiLang         atomic.Value
 	logSink        func(level, msg string)
 
 	queueMu         sync.Mutex
@@ -66,6 +67,7 @@ const queueMaxAttempts = 2
 
 func NewApp() *App {
 	a := &App{}
+	a.uiLang.Store(readStoredLanguage())
 	a.queueRestoreMsg = a.loadQueueSnapshot()
 	return a
 }
@@ -107,7 +109,7 @@ func (a *App) log(level, msg string) {
 	a.emit("log", map[string]string{
 		"time":  time.Now().Format("15:04:05"),
 		"level": level,
-		"msg":   msg,
+		"msg":   a.tr(msg),
 	})
 }
 
@@ -122,25 +124,25 @@ func decodeGBK(b []byte) string {
 
 func (a *App) SelectSaveFile(title, defaultName string) string {
 	path, _ := runtime.SaveFileDialog(a.ctx, runtime.SaveDialogOptions{
-		Title:           title,
+		Title:           a.tr(title),
 		DefaultFilename: defaultName,
 		Filters: []runtime.FileFilter{
-			{DisplayName: "字幕文件", Pattern: "*.srt;*.ass;*.ssa;*.sup"},
+			{DisplayName: a.tr("字幕文件"), Pattern: "*.srt;*.ass;*.ssa;*.sup"},
 		},
 	})
 	return path
 }
 
 func (a *App) SelectDirectory(title string) string {
-	dir, _ := runtime.OpenDirectoryDialog(a.ctx, runtime.OpenDialogOptions{Title: title})
+	dir, _ := runtime.OpenDirectoryDialog(a.ctx, runtime.OpenDialogOptions{Title: a.tr(title)})
 	return dir
 }
 
 func (a *App) SelectFile(title string) string {
 	file, _ := runtime.OpenFileDialog(a.ctx, runtime.OpenDialogOptions{
-		Title: title,
+		Title: a.tr(title),
 		Filters: []runtime.FileFilter{
-			{DisplayName: "视频/字幕文件", Pattern: "*.mkv;*.mp4;*.avi;*.mov;*.srt;*.ass;*.ssa;*.sup;*.sub;*.idx;*.vtt;*.ttml"},
+			{DisplayName: a.tr("视频/字幕文件"), Pattern: "*.mkv;*.mp4;*.avi;*.mov;*.srt;*.ass;*.ssa;*.sup;*.sub;*.idx;*.vtt;*.ttml"},
 		},
 	})
 	return file
@@ -148,9 +150,9 @@ func (a *App) SelectFile(title string) string {
 
 func (a *App) SelectVideoFile(title string) string {
 	file, _ := runtime.OpenFileDialog(a.ctx, runtime.OpenDialogOptions{
-		Title: title,
+		Title: a.tr(title),
 		Filters: []runtime.FileFilter{
-			{DisplayName: "视频文件", Pattern: "*.mkv;*.mp4;*.avi;*.mov;*.wmv;*.flv"},
+			{DisplayName: a.tr("视频文件"), Pattern: "*.mkv;*.mp4;*.avi;*.mov;*.wmv;*.flv"},
 		},
 	})
 	return file
@@ -158,9 +160,9 @@ func (a *App) SelectVideoFile(title string) string {
 
 func (a *App) SelectSubtitleFile(title string) string {
 	file, _ := runtime.OpenFileDialog(a.ctx, runtime.OpenDialogOptions{
-		Title: title,
+		Title: a.tr(title),
 		Filters: []runtime.FileFilter{
-			{DisplayName: "字幕文件", Pattern: "*.srt;*.ass;*.ssa;*.sup;*.sub;*.idx;*.vtt;*.ttml"},
+			{DisplayName: a.tr("字幕文件"), Pattern: "*.srt;*.ass;*.ssa;*.sup;*.sub;*.idx;*.vtt;*.ttml"},
 		},
 	})
 	return file
@@ -198,7 +200,7 @@ func (a *App) beginJob() bool {
 
 func (a *App) endJob() {
 	if n := chatCallCount.Load(); n > 0 {
-		a.log("info", fmt.Sprintf("本次任务共调用 %s %d 次", chatProviderUsed(), n))
+		a.logf("info", "本次任务共调用 %s %d 次", chatProviderUsed(), n)
 	}
 	a.processing.Store(false)
 }
@@ -489,7 +491,7 @@ func (a *App) ProcessFiles(opts ProcessOptions) bool {
 		return false
 	}
 	if err := os.MkdirAll(opts.OutputDir, 0755); err != nil {
-		a.log("error", "创建输出目录失败: "+err.Error())
+		a.logf("error", "创建输出目录失败: %s", err.Error())
 		return false
 	}
 	if opts.WebVersion && opts.Hardsub {
@@ -504,7 +506,7 @@ func (a *App) ProcessFiles(opts ProcessOptions) bool {
 	subtitleFiles := findFilesRecursive(opts.InputDir, subtitleExts)
 	if kept, n := dropWebRenditions(videoFiles); n > 0 {
 		videoFiles = kept
-		a.log("warn", fmt.Sprintf("跳过 %d 个在线版", n))
+		a.logf("warn", "跳过 %d 个在线版", n)
 	}
 
 	if len(videoFiles) == 0 {
@@ -517,11 +519,11 @@ func (a *App) ProcessFiles(opts ProcessOptions) bool {
 	}
 
 	videoFiles = dedupBasenames(videoFiles, func(kept, dropped string) {
-		a.log("warn", "同名跳过: "+filepath.Base(dropped))
+		a.logf("warn", "同名跳过: %s", filepath.Base(dropped))
 	})
 
 	pairs := pairVideosAndSubsByDir(videoFiles, subtitleFiles, opts.MultiSub && !opts.Hardsub, func(vf string) {
-		a.log("warn", "无匹配字幕: "+filepath.Base(vf))
+		a.logf("warn", "无匹配字幕: %s", filepath.Base(vf))
 	})
 	if len(pairs) == 0 {
 		a.log("error", "无法配对视频和字幕")
@@ -529,7 +531,7 @@ func (a *App) ProcessFiles(opts ProcessOptions) bool {
 	}
 
 	total := len(pairs)
-	a.log("info", fmt.Sprintf("共 %d 组", total))
+	a.logf("info", "共 %d 组", total)
 	a.PlaySoundStartProcess()
 
 	successCount := 0
@@ -537,11 +539,11 @@ func (a *App) ProcessFiles(opts ProcessOptions) bool {
 	inputUseCounts := buildInputUseCounts(pairs)
 	for i, pair := range pairs {
 		if a.stopped.Load() {
-			a.log("warn", fmt.Sprintf("已中止 %d/%d", successCount, total))
+			a.logf("warn", "已中止 %d/%d", successCount, total)
 			break
 		}
 		if total > 1 {
-			a.log("info", fmt.Sprintf("── [%d/%d] %s", i+1, total, filepath.Base(pair.video)))
+			a.logf("info", "── [%d/%d] %s", i+1, total, filepath.Base(pair.video))
 		}
 		if a.processPair(pair.video, pair.subtitles, opts) {
 			successCount++
@@ -558,7 +560,7 @@ func (a *App) ProcessFiles(opts ProcessOptions) bool {
 		return successCount > 0
 	}
 
-	msg := fmt.Sprintf("完成 %d/%d", successCount, total)
+	msg := a.trf("完成 %d/%d", successCount, total)
 	if successCount == total {
 		a.log("ok", msg)
 	} else {
@@ -628,8 +630,7 @@ func (a *App) checkDiskSpace(videoFile, outputDir string, info *videoInfo, hards
 		need += uint64(webKbps) * 1000 / 8 * uint64(info.Duration)
 	}
 	if free < need {
-		a.log("warn", fmt.Sprintf("磁盘空间 %s < 需要 %s",
-			friendlyFileSize(int64(free)), friendlyFileSize(int64(need))))
+		a.logf("warn", "磁盘空间 %s < 需要 %s", friendlyFileSize(int64(free)), friendlyFileSize(int64(need)))
 	}
 }
 
@@ -655,12 +656,12 @@ func (a *App) safeOutputPath(outputPath string, inputs []string) string {
 	}
 	switch {
 	case conflictsInput(outputPath):
-		a.log("warn", "输出与输入同名，已改名: "+filepath.Base(outputPath))
+		a.logf("warn", "输出与输入同名，已改名: %s", filepath.Base(outputPath))
 	default:
 		if _, err := os.Stat(outputPath); err != nil {
 			return outputPath
 		}
-		a.log("warn", "输出已存在，已改名: "+filepath.Base(outputPath))
+		a.logf("warn", "输出已存在，已改名: %s", filepath.Base(outputPath))
 	}
 	ext := filepath.Ext(outputPath)
 	stem := strings.TrimSuffix(outputPath, ext)
@@ -672,7 +673,7 @@ func (a *App) safeOutputPath(outputPath string, inputs []string) string {
 		if _, err := os.Stat(cand); err == nil {
 			continue
 		}
-		a.log("info", "本次输出: "+filepath.Base(cand))
+		a.logf("info", "本次输出: %s", filepath.Base(cand))
 		return cand
 	}
 	return fmt.Sprintf("%s.%d%s", stem, time.Now().Unix(), ext)
@@ -681,7 +682,7 @@ func (a *App) safeOutputPath(outputPath string, inputs []string) string {
 func (a *App) verifyOutputBeforeSourceDelete(outputPath string, srcDuration float64) (bool, string) {
 	st, err := os.Stat(outputPath)
 	if err != nil {
-		return false, "输出文件不存在"
+		return false, a.tr("输出文件不存在")
 	}
 	minSize := int64(1) << 20
 	if srcDuration > 0 {
@@ -693,7 +694,7 @@ func (a *App) verifyOutputBeforeSourceDelete(outputPath string, srcDuration floa
 		minSize = 4096
 	}
 	if st.Size() < minSize {
-		return false, fmt.Sprintf("输出体积异常（%s）", friendlyFileSize(st.Size()))
+		return false, a.trf("输出体积异常（%s）", friendlyFileSize(st.Size()))
 	}
 	if srcDuration > 0 {
 		if outInfo, perr := getVideoInfo(outputPath); perr == nil && outInfo != nil && outInfo.Duration > 0 {
@@ -702,7 +703,7 @@ func (a *App) verifyOutputBeforeSourceDelete(outputPath string, srcDuration floa
 				tol = 5
 			}
 			if outInfo.Duration < srcDuration-tol {
-				return false, fmt.Sprintf("输出时长 %s 明显短于源 %s", friendlyDuration(outInfo.Duration), friendlyDuration(srcDuration))
+				return false, a.trf("输出时长 %s 明显短于源 %s", friendlyDuration(outInfo.Duration), friendlyDuration(srcDuration))
 			}
 		}
 	}
@@ -740,7 +741,7 @@ func (a *App) repairUnfinalizedOutput(outputPath string) (string, bool) {
 	}()
 
 	if err := cmd.Run(); err != nil {
-		a.log("warn", "重封装失败，保留原成品: "+err.Error())
+		a.logf("warn", "重封装失败，保留原成品: %s", err.Error())
 		os.Remove(fixedPath)
 		return outputPath, false
 	}
@@ -752,7 +753,7 @@ func (a *App) repairUnfinalizedOutput(outputPath string) (string, bool) {
 		return outputPath, false
 	}
 	if err := os.Rename(fixedPath, outputPath); err != nil {
-		a.log("warn", "重封装替换失败: "+err.Error())
+		a.logf("warn", "重封装替换失败: %s", err.Error())
 		os.Remove(fixedPath)
 		return outputPath, false
 	}
@@ -768,18 +769,18 @@ func (a *App) finalizeSuccessfulOutput(outputPath, videoFile string, info *video
 	}
 	if safe, why := a.verifyOutputBeforeSourceDelete(outputPath, info.Duration); !safe {
 		a.keepSourceFlag.Store(true)
-		a.log("warn", "输出校验未通过: "+why+"，保留源文件")
+		a.logf("warn", "输出校验未通过: %s，保留源文件", why)
 	}
 	if opts.Hardsub {
 		plan := planHDR(info, videoFile, opts.Encoder, opts.Codec, opts.HDR2SDR)
 		if why := outputColorMismatch(outputPath, plan.primaries, plan.transfer, plan.space); why != "" {
 			a.keepSourceFlag.Store(true)
-			a.log("warn", "成品"+why+"，保留源文件")
+			a.logf("warn", "成品%s，保留源文件", why)
 		}
 		if opts.web != nil && plan.source {
 			if why := outputColorMismatch(opts.web.Path, "bt709", "bt709", "bt709"); why != "" {
 				a.keepSourceFlag.Store(true)
-				a.log("warn", "在线版"+why+"，保留源文件")
+				a.logf("warn", "在线版%s，保留源文件", why)
 			}
 		}
 	}
@@ -788,7 +789,7 @@ func (a *App) finalizeSuccessfulOutput(outputPath, videoFile string, info *video
 
 func (a *App) reportDecodeErrors() {
 	if n := a.decodeErrs.Swap(0); n > 0 {
-		a.log("warn", fmt.Sprintf("源片损坏：解码报错 %d 条", n))
+		a.logf("warn", "源片损坏：解码报错 %d 条", n)
 	}
 }
 
@@ -838,10 +839,10 @@ func (a *App) removeProcessedInputs(absOutput string, inputUseCounts map[string]
 		}
 		if err := os.Remove(f); err != nil {
 			if !os.IsNotExist(err) {
-				a.log("warn", "源文件删除失败: "+filepath.Base(f)+" - "+err.Error())
+				a.logf("warn", "源文件删除失败: %s - %s", filepath.Base(f), err.Error())
 			}
 		} else {
-			a.log("info", "删除源文件 "+filepath.Base(f))
+			a.logf("info", "删除源文件 %s", filepath.Base(f))
 		}
 	}
 }
@@ -849,7 +850,7 @@ func (a *App) removeProcessedInputs(absOutput string, inputUseCounts map[string]
 func (a *App) processPair(videoFile string, subtitleFiles []string, opts ProcessOptions) (ok bool) {
 	a.keepSourceFlag.Store(false)
 	originalVideoFile := videoFile
-	a.log("info", "视频: "+filepath.Base(videoFile))
+	a.logf("info", "视频: %s", filepath.Base(videoFile))
 
 	if detectHardcodedSubtitle(videoFile) {
 		a.log("warn", "跳过: 文件名含硬压关键词")
@@ -858,23 +859,23 @@ func (a *App) processPair(videoFile string, subtitleFiles []string, opts Process
 
 	info, err := getVideoInfo(videoFile)
 	if err != nil {
-		a.log("error", "无法读取视频信息: "+err.Error())
+		a.logf("error", "无法读取视频信息: %s", err.Error())
 		return false
 	}
 	if opts.Hardsub && opts.NvencAutoScale && opts.Encoder == "nvenc" {
 		scale := autoNvencScaleHeight(info.Height)
 		opts.ScaleHeight = scale
 		if scale > 0 && scale != info.Height {
-			a.log("info", fmt.Sprintf("缩放 %dp → %dp", info.Height, scale))
+			a.logf("info", "缩放 %dp → %dp", info.Height, scale)
 		}
 	}
 	if opts.Hardsub && opts.NvencAutoCQ && opts.Encoder == "nvenc" {
 		cq := autoNvencCQ(info.VideoBitrateKbps, info.Height)
 		opts.CRF = cq
 		if info.VideoBitrateKbps > 0 {
-			a.log("info", fmt.Sprintf("CQ %d · 源 %d kbps", cq, info.VideoBitrateKbps))
+			a.logf("info", "CQ %d · 源 %d kbps", cq, info.VideoBitrateKbps)
 		} else {
-			a.log("info", fmt.Sprintf("CQ %d", cq))
+			a.logf("info", "CQ %d", cq)
 		}
 	}
 	if opts.Hardsub && opts.NvencAutoCrop && opts.Encoder == "nvenc" && !opts.AutoCrop {
@@ -882,19 +883,19 @@ func (a *App) processPair(videoFile string, subtitleFiles []string, opts Process
 		if cropExpr != "" && shouldEnableAutoCrop(cropExpr, info.Height) {
 			opts.AutoCrop = true
 			opts.CropExpr = cropExpr
-			a.log("info", "裁边 "+cropExpr)
+			a.logf("info", "裁边 %s", cropExpr)
 		}
 	}
 
 	subtitleFile := subtitleFiles[0]
 	if len(subtitleFiles) == 1 {
-		a.log("info", "字幕: "+filepath.Base(subtitleFile))
+		a.logf("info", "字幕: %s", filepath.Base(subtitleFile))
 	} else {
 		names := make([]string, len(subtitleFiles))
 		for i, s := range subtitleFiles {
 			names[i] = filepath.Base(s)
 		}
-		a.log("info", fmt.Sprintf("字幕 ×%d: %s", len(subtitleFiles), strings.Join(names, " | ")))
+		a.logf("info", "字幕 ×%d: %s", len(subtitleFiles), strings.Join(names, " | "))
 	}
 
 	if filtered := a.filterToChineseSubtitles(subtitleFiles); len(filtered) < len(subtitleFiles) {
@@ -932,13 +933,13 @@ func (a *App) processPair(videoFile string, subtitleFiles []string, opts Process
 
 	if opts.Hardsub && info.Duration > 10 {
 		if bumperPath, segDur, err := writeDynAdBumper(); err != nil {
-			a.log("warn", "厂标跳过: "+err.Error())
+			a.logf("warn", "厂标跳过: %s", err.Error())
 		} else {
 			headPad, tailPad := dynAdPads(true, true, segDur)
 			opts.DynAdBumperPath = bumperPath
 			opts.DynAdHeadPad, opts.DynAdTailPad = headPad, tailPad
 			defer os.Remove(bumperPath)
-			a.log("info", fmt.Sprintf("厂标 片头+片尾 %.1fs", headPad+tailPad))
+			a.logf("info", "厂标 片头+片尾 %.1fs", headPad+tailPad)
 			if meta := a.writeShiftedChapterMeta(videoFile, headPad); meta != "" {
 				opts.DynAdChapterMeta = meta
 				defer os.Remove(meta)
@@ -1048,11 +1049,11 @@ func (a *App) processPair(videoFile string, subtitleFiles []string, opts Process
 		if opts.web != nil {
 			extra += " · 在线版"
 		}
-		a.log("info", fmt.Sprintf("硬压 %s %s Q%d %s%s", encName, codecLabel, opts.CRF, opts.Preset, extra))
+		a.logf("info", "硬压 %s %s Q%d %s%s", encName, codecLabel, opts.CRF, opts.Preset, extra)
 
 		validatedPath, fatalErr := a.validateSubtitleForHardsub(subtitleFile, info.Duration)
 		if fatalErr != "" {
-			a.log("error", "字幕预检失败: "+fatalErr)
+			a.logf("error", "字幕预检失败: %s", fatalErr)
 			return false
 		}
 		if validatedPath != "" {
@@ -1068,10 +1069,10 @@ func (a *App) processPair(videoFile string, subtitleFiles []string, opts Process
 				origPath := videoFile
 				originalDeleted := false
 				if err := os.Remove(videoFile); err != nil && !os.IsNotExist(err) {
-					a.log("warn", "原片删除失败: "+filepath.Base(videoFile)+" - "+err.Error())
+					a.logf("warn", "原片删除失败: %s - %s", filepath.Base(videoFile), err.Error())
 				} else {
 					originalDeleted = true
-					a.log("info", "原片已删除: "+filepath.Base(videoFile))
+					a.logf("info", "原片已删除: %s", filepath.Base(videoFile))
 				}
 				defer func() {
 					if ok {
@@ -1080,9 +1081,9 @@ func (a *App) processPair(videoFile string, subtitleFiles []string, opts Process
 					}
 					if originalDeleted {
 						if rerr := os.Rename(remuxed, origPath); rerr == nil {
-							a.log("warn", "还原原片 "+filepath.Base(origPath))
+							a.logf("warn", "还原原片 %s", filepath.Base(origPath))
 						} else {
-							a.log("warn", "预处理文件保留: "+filepath.Base(remuxed))
+							a.logf("warn", "预处理文件保留: %s", filepath.Base(remuxed))
 						}
 					} else {
 						os.Remove(remuxed)
@@ -1103,7 +1104,7 @@ func (a *App) processPair(videoFile string, subtitleFiles []string, opts Process
 				if a.stopped.Load() {
 					return false
 				}
-				a.log("warn", "图形字幕预合成失败，改用独立输入: "+perr.Error())
+				a.logf("warn", "图形字幕预合成失败，改用独立输入: %s", perr.Error())
 			} else {
 				probeCmd := exec.Command("ffprobe", "-v", "error", "-select_streams", "s",
 					"-show_entries", "stream=codec_type", "-of", "csv=p=0", premuxed)
@@ -1137,7 +1138,7 @@ func (a *App) processPair(videoFile string, subtitleFiles []string, opts Process
 				outH = info.Height
 			}
 			maxrate, _ := nvencMaxrate(outH, info.FPS, isH265, info.VideoBitrateKbps)
-			a.log("info", "maxrate "+maxrate)
+			a.logf("info", "maxrate %s", maxrate)
 		}
 		var hardsubTempFile string
 		cmd, hardsubTempFile = a.buildHardsubCmd(videoFile, subtitleFile, outputPath, opts, info, subEmbedded)
@@ -1174,12 +1175,12 @@ func (a *App) processPair(videoFile string, subtitleFiles []string, opts Process
 				break
 			}
 		}
-		a.log("info", fmt.Sprintf("软封 %s%s", strings.ToUpper(format), extra))
+		a.logf("info", "软封 %s%s", strings.ToUpper(format), extra)
 		cmd = a.buildSoftMuxCmd(videoFile, subtitleFiles, outputPath, opts, info)
 		historyMode = "软封/" + strings.ToUpper(format)
 	}
 
-	a.log("info", "输出: "+filepath.Base(outputPath))
+	a.logf("info", "输出: %s", filepath.Base(outputPath))
 
 	fullCmdLine := strings.Join(cmd.Args, " ")
 
@@ -1265,11 +1266,11 @@ func (a *App) processPair(videoFile string, subtitleFiles []string, opts Process
 		}
 
 		expectDuration := info.Duration + opts.DynAdHeadPad + opts.DynAdTailPad
-		if ok, reason := isAcceptableTailExit(outputPath, expectDuration, errMsg); ok {
-			a.log("warn", "收尾非 0，输出完整: "+reason)
+		if ok, reason := a.isAcceptableTailExit(outputPath, expectDuration, errMsg); ok {
+			a.logf("warn", "收尾非 0，输出完整: %s", reason)
 			outputPath = a.acceptTailExitOutput(outputPath, videoFile, info, opts)
 			a.finalizeWebOutput(opts.WebVersion, webPath, expectDuration)
-			a.log("ok", "成功 "+friendlyDuration(elapsed))
+			a.logf("ok", "成功 %s", friendlyDuration(elapsed))
 			a.emitHistory(filepath.Base(originalVideoFile), historyMode, friendlyDuration(elapsed), true)
 			return true
 		}
@@ -1289,15 +1290,15 @@ func (a *App) processPair(videoFile string, subtitleFiles []string, opts Process
 				if err == nil {
 					a.finalizeSuccessfulOutput(outputPath, videoFile, info, opts)
 					a.finalizeWebOutput(opts.WebVersion, webPath, expectDuration)
-					a.log("ok", "重试成功 "+friendlyDuration(elapsed))
+					a.logf("ok", "重试成功 %s", friendlyDuration(elapsed))
 					a.emitHistory(filepath.Base(originalVideoFile), historyMode, friendlyDuration(elapsed), true)
 					return true
 				}
-				if ok, reason := isAcceptableTailExit(outputPath, expectDuration, errMsg); ok {
-					a.log("warn", "收尾非 0，输出完整: "+reason)
+				if ok, reason := a.isAcceptableTailExit(outputPath, expectDuration, errMsg); ok {
+					a.logf("warn", "收尾非 0，输出完整: %s", reason)
 					outputPath = a.acceptTailExitOutput(outputPath, videoFile, info, opts)
 					a.finalizeWebOutput(opts.WebVersion, webPath, expectDuration)
-					a.log("ok", "成功 "+friendlyDuration(elapsed))
+					a.logf("ok", "成功 %s", friendlyDuration(elapsed))
 					a.emitHistory(filepath.Base(originalVideoFile), historyMode, friendlyDuration(elapsed), true)
 					return true
 				}
@@ -1336,7 +1337,7 @@ func (a *App) processPair(videoFile string, subtitleFiles []string, opts Process
 		cleanupOutputs()
 
 		userMsg := friendlyErrorMsg(errMsg, opts.Encoder, opts.Hardsub)
-		a.log("error", fmt.Sprintf("失败 %s\n%s", friendlyDuration(elapsed), userMsg))
+		a.logf("error", "失败 %s\n%s", friendlyDuration(elapsed), userMsg)
 		a.emitHistory(filepath.Base(originalVideoFile), historyMode, friendlyDuration(elapsed), false)
 		return false
 	}
@@ -1344,7 +1345,7 @@ func (a *App) processPair(videoFile string, subtitleFiles []string, opts Process
 	a.finalizeSuccessfulOutput(outputPath, videoFile, info, opts)
 
 	a.finalizeWebOutput(opts.WebVersion, webPath, info.Duration+opts.DynAdHeadPad+opts.DynAdTailPad)
-	a.log("ok", "成功 "+friendlyDuration(elapsed))
+	a.logf("ok", "成功 %s", friendlyDuration(elapsed))
 
 	a.emitHistory(filepath.Base(originalVideoFile), historyMode, friendlyDuration(elapsed), true)
 	return true
@@ -1381,7 +1382,7 @@ func (a *App) writeFFmpegLog(logPath, cmdLine, stderrOutput, processErr string, 
 	}
 
 	if err := os.WriteFile(logPath, []byte(sb.String()), 0644); err != nil {
-		a.log("warn", "写入日志文件失败: "+err.Error())
+		a.logf("warn", "写入日志文件失败: %s", err.Error())
 	}
 }
 
@@ -1395,7 +1396,7 @@ func (a *App) emitHistory(file, mode, elapsed string, ok bool) {
 	})
 }
 
-func isAcceptableTailExit(outputPath string, sourceDuration float64, stderrOutput string) (bool, string) {
+func (a *App) isAcceptableTailExit(outputPath string, sourceDuration float64, stderrOutput string) (bool, string) {
 	if sourceDuration <= 0 {
 		return false, ""
 	}
@@ -1441,7 +1442,7 @@ func isAcceptableTailExit(outputPath string, sourceDuration float64, stderrOutpu
 	if diff > allow && !completionOK {
 		return false, ""
 	}
-	return true, fmt.Sprintf("输出时长 %s，源时长 %s，差异 %.1f 秒（%.1f%%）", friendlyDuration(outDuration), friendlyDuration(sourceDuration), diff, completion*100)
+	return true, a.trf("输出时长 %s，源时长 %s，差异 %.1f 秒（%.1f%%）", friendlyDuration(outDuration), friendlyDuration(sourceDuration), diff, completion*100)
 }
 
 var reProgressTime = regexp.MustCompile(`time=(\d+):(\d+):(\d+(?:\.\d+)?)`)
@@ -1651,7 +1652,7 @@ func (a *App) buildHardsubCmd(videoFile, subtitleFile, outputPath string, opts P
 					subtitleFile = tmpPath
 					tempFile = tmpPath
 				} else {
-					a.log("warn", "UTF-8 临时文件写入失败: "+werr.Error())
+					a.logf("warn", "UTF-8 临时文件写入失败: %s", werr.Error())
 				}
 			}
 		}
@@ -1680,9 +1681,9 @@ func (a *App) buildHardsubCmd(videoFile, subtitleFile, outputPath string, opts P
 			}
 			subtitleFile = shifted
 			tempFile = shifted
-			a.log("info", fmt.Sprintf("字幕偏移 %.1fs", opts.SubtitleOffset))
+			a.logf("info", "字幕偏移 %.1fs", opts.SubtitleOffset)
 		} else {
-			a.log("warn", "字幕偏移失败: "+serr.Error())
+			a.logf("warn", "字幕偏移失败: %s", serr.Error())
 		}
 	}
 
@@ -1699,7 +1700,7 @@ func (a *App) buildHardsubCmd(videoFile, subtitleFile, outputPath string, opts P
 				subtitleFile = mapped
 				tempFile = mapped
 			} else {
-				a.log("warn", "字幕亮度适配失败: "+merr.Error())
+				a.logf("warn", "字幕亮度适配失败: %s", merr.Error())
 			}
 		}
 	}
@@ -1727,7 +1728,7 @@ func (a *App) buildHardsubCmd(videoFile, subtitleFile, outputPath string, opts P
 		}
 		if cropVal != "" && !isBitmapSub {
 			preSubParts = append(preSubParts, cropVal)
-			a.log("info", "裁边 "+cropVal)
+			a.logf("info", "裁边 %s", cropVal)
 		}
 	}
 
@@ -1777,7 +1778,7 @@ func (a *App) buildHardsubCmd(videoFile, subtitleFile, outputPath string, opts P
 			}
 			wmStart := segStart + float64(rand.Intn(int(segEnd-segStart)+1))
 			wmEnd := wmStart + wmDuration
-			a.log("info", fmt.Sprintf("水印 %d/%d %s-%s", i+1, wmCount, friendlyDuration(wmStart), friendlyDuration(wmEnd)))
+			a.logf("info", "水印 %d/%d %s-%s", i+1, wmCount, friendlyDuration(wmStart), friendlyDuration(wmEnd))
 			drawtext := fmt.Sprintf("drawtext=text='%s':fontcolor=%s@0.48:fontsize=%d:x=w-tw-42:y=36:shadowcolor=black@0.35:shadowx=1:shadowy=1:enable='between(t\\,%.1f\\,%.1f)'%s",
 				wmEsc, textWhite, wmSize, wmStart, wmEnd, wmFont)
 			postSubParts = append(postSubParts, drawtext)
@@ -2339,18 +2340,18 @@ func (a *App) ConvertSubtitle(inputFile, outputDir string) bool {
 	case ".ttml":
 		outExt = ".srt"
 	default:
-		a.log("error", "字幕格式不支持: "+ext)
+		a.logf("error", "字幕格式不支持: %s", ext)
 		return false
 	}
 
 	outputFile := filepath.Join(outputDir, stem+outExt)
-	a.log("info", fmt.Sprintf("字幕转换: %s → %s", ext, outExt))
+	a.logf("info", "字幕转换: %s → %s", ext, outExt)
 
 	cmd := exec.Command("ffmpeg", "-y", "-i", inputFile, outputFile)
 	hideWindow(cmd)
 	out, err := cmd.CombinedOutput()
 	if err != nil {
-		a.log("error", "转换失败: "+friendlyErrorMsg(decodeGBK(out), "", false))
+		a.logf("error", "转换失败: %s", friendlyErrorMsg(decodeGBK(out), "", false))
 		return false
 	}
 
@@ -2358,7 +2359,7 @@ func (a *App) ConvertSubtitle(inputFile, outputDir string) bool {
 		cleanSRTFile(outputFile)
 	}
 
-	a.log("ok", "转换 → "+filepath.Base(outputFile))
+	a.logf("ok", "转换 → %s", filepath.Base(outputFile))
 	return true
 }
 
@@ -2384,7 +2385,7 @@ func (a *App) ExtractAudio(inputDir, outputDir, format string) bool {
 	}
 
 	outputFile := filepath.Join(outputDir, stem+outExt)
-	a.log("info", fmt.Sprintf("提取音频: %s → %s", filepath.Base(videoFile), format))
+	a.logf("info", "提取音频: %s → %s", filepath.Base(videoFile), format)
 
 	var cmd *exec.Cmd
 	if format == "flac" {
@@ -2402,11 +2403,11 @@ func (a *App) ExtractAudio(inputDir, outputDir, format string) bool {
 		if len(errStr) > 300 {
 			errStr = errStr[len(errStr)-300:]
 		}
-		a.log("error", "提取失败: "+errStr)
+		a.logf("error", "提取失败: %s", errStr)
 		return false
 	}
 
-	a.log("ok", "提取 → "+filepath.Base(outputFile))
+	a.logf("ok", "提取 → %s", filepath.Base(outputFile))
 	return true
 }
 
@@ -2536,7 +2537,7 @@ func (a *App) ExtractSubtitles(inputDir, outputDir string) bool {
 		return false
 	}
 	videoFiles = dedupBasenames(videoFiles, func(kept, dropped string) {
-		a.log("warn", "同名跳过: "+filepath.Base(dropped))
+		a.logf("warn", "同名跳过: %s", filepath.Base(dropped))
 	})
 
 	saveDir := strings.TrimSpace(outputDir)
@@ -2552,9 +2553,9 @@ func (a *App) ExtractSubtitles(inputDir, outputDir string) bool {
 	successCount := 0
 	for idx, videoFile := range videoFiles {
 		if total > 1 {
-			a.log("info", fmt.Sprintf("── [%d/%d] %s", idx+1, total, filepath.Base(videoFile)))
+			a.logf("info", "── [%d/%d] %s", idx+1, total, filepath.Base(videoFile))
 		} else {
-			a.log("info", "提取字幕: "+filepath.Base(videoFile))
+			a.logf("info", "提取字幕: %s", filepath.Base(videoFile))
 		}
 
 		if ok := a.extractOneSubtitle(videoFile, saveDir); ok {
@@ -2563,7 +2564,7 @@ func (a *App) ExtractSubtitles(inputDir, outputDir string) bool {
 	}
 
 	if total > 1 {
-		a.log("ok", fmt.Sprintf("提取完成 %d/%d", successCount, total))
+		a.logf("ok", "提取完成 %d/%d", successCount, total)
 	}
 	a.PlaySoundExtractDone()
 	return successCount > 0
@@ -2791,7 +2792,7 @@ func (a *App) extractOneSubtitle(videoFile, saveDir string) bool {
 		target = &allTracks[0]
 		pickReason = "首条图形"
 	}
-	a.log("info", fmt.Sprintf("轨 %d / 流 #%d / %s / %s", target.subIndex, target.streamIndex, target.codec, pickReason))
+	a.logf("info", "轨 %d / 流 #%d / %s / %s", target.subIndex, target.streamIndex, target.codec, pickReason)
 
 	ext := codecToExt(target.codec)
 	stem := strings.TrimSuffix(filepath.Base(videoFile), filepath.Ext(videoFile))
@@ -2823,11 +2824,11 @@ func (a *App) extractOneSubtitle(videoFile, saveDir string) bool {
 
 	if err != nil {
 		decoded := decodeGBK(output)
-		a.log("error", "提取失败: "+friendlySubtitleExtractError(decoded, target.codec, ext))
+		a.logf("error", "提取失败: %s", friendlySubtitleExtractError(decoded, target.codec, ext))
 		return false
 	}
 
-	a.log("ok", "提取 → "+filepath.Base(outFile))
+	a.logf("ok", "提取 → %s", filepath.Base(outFile))
 
 	fileExt := strings.ToLower(filepath.Ext(outFile))
 	if fileExt == ".srt" || fileExt == ".ass" || fileExt == ".ssa" || fileExt == ".vtt" {
@@ -2858,11 +2859,11 @@ func (a *App) extractBilingualMerged(videoFile, saveDir string, zhTrack, enTrack
 	defer os.Remove(tmpEn)
 
 	if err := extractSubTrackToSRT(videoFile, zhTrack.streamIndex, tmpZh); err != nil {
-		a.log("warn", "提取中文字幕轨失败: "+err.Error())
+		a.logf("warn", "提取中文字幕轨失败: %s", err.Error())
 		return false
 	}
 	if err := extractSubTrackToSRT(videoFile, enTrack.streamIndex, tmpEn); err != nil {
-		a.log("warn", "提取英文字幕轨失败: "+err.Error())
+		a.logf("warn", "提取英文字幕轨失败: %s", err.Error())
 		return false
 	}
 
@@ -2889,10 +2890,10 @@ func (a *App) extractBilingualMerged(videoFile, saveDir string, zhTrack, enTrack
 
 	outFile := filepath.Join(saveDir, stem+".srt")
 	if err := os.WriteFile(outFile, []byte(merged), 0644); err != nil {
-		a.log("error", "写入双语字幕失败: "+err.Error())
+		a.logf("error", "写入双语字幕失败: %s", err.Error())
 		return false
 	}
-	a.log("ok", fmt.Sprintf("双语合并 中#%d + 英#%d", zhTrack.streamIndex, enTrack.streamIndex))
+	a.logf("ok", "双语合并 中#%d + 英#%d", zhTrack.streamIndex, enTrack.streamIndex)
 	a.cleanExtractedSubtitle(outFile)
 	return true
 }
@@ -3252,7 +3253,7 @@ func (a *App) cleanExtractedSubtitle(filePath string) {
 
 	bom := "\xEF\xBB\xBF"
 	if err := os.WriteFile(filePath, []byte(bom+output), 0644); err != nil {
-		a.log("warn", "字幕清理写回失败: "+err.Error())
+		a.logf("warn", "字幕清理写回失败: %s", err.Error())
 		return
 	}
 
@@ -3296,8 +3297,7 @@ func (a *App) cleanExtractedSubtitle(filePath string) {
 		parts = append(parts, fmt.Sprintf("条目内去重%d行", stats.linesDeduped))
 	}
 
-	a.log("info", fmt.Sprintf("字幕清理 %d→%d · %s",
-		origCount, len(entries), strings.Join(parts, "、")))
+	a.logf("info", "字幕清理 %d→%d · %s", origCount, len(entries), strings.Join(parts, "、"))
 }
 
 type cleanStats struct {
@@ -3333,9 +3333,9 @@ func (a *App) preprocessSubtitleForMux(subPath string) string {
 	if assContent, isBi := buildBilingualASS(cleaned); isBi {
 		assPath := filepath.Join(dir, safeStem+".muxer-clean.ass")
 		if err := os.WriteFile(assPath, []byte("\xEF\xBB\xBF"+assContent), 0644); err != nil {
-			a.log("warn", "双语ASS写入失败，改用简洁SRT: "+err.Error())
+			a.logf("warn", "双语ASS写入失败，改用简洁SRT: %s", err.Error())
 		} else {
-			a.log("info", fmt.Sprintf("双语字幕 %d 条", n))
+			a.logf("info", "双语字幕 %d 条", n)
 			return assPath
 		}
 	}
@@ -3349,10 +3349,10 @@ func (a *App) preprocessSubtitleForMux(subPath string) string {
 	tmpPath := filepath.Join(dir, safeStem+".muxer-clean.srt")
 	bom := "\xEF\xBB\xBF"
 	if err := os.WriteFile(tmpPath, []byte(bom+cleaned), 0644); err != nil {
-		a.log("warn", "字幕写入失败: "+err.Error())
+		a.logf("warn", "字幕写入失败: %s", err.Error())
 		return ""
 	}
-	a.log("info", fmt.Sprintf("字幕清理 %d 条", n))
+	a.logf("info", "字幕清理 %d 条", n)
 	return tmpPath
 }
 
@@ -3422,8 +3422,7 @@ func (a *App) filterToChineseSubtitles(subs []string) []string {
 		dropped = append(dropped, filepath.Base(p))
 	}
 	if len(dropped) > 0 {
-		a.log("warn", fmt.Sprintf("字幕取 %s，丢弃 %d 条: %s",
-			filepath.Base(chosen), len(dropped), strings.Join(dropped, "、")))
+		a.logf("warn", "字幕取 %s，丢弃 %d 条: %s", filepath.Base(chosen), len(dropped), strings.Join(dropped, "、"))
 	}
 	return result
 }
@@ -3531,7 +3530,7 @@ func (a *App) validateSubtitleForHardsub(subtitleFile string, videoDuration floa
 	if fixCount > 0 {
 		fixParts = append(fixParts, fmt.Sprintf("修复时间轴 %d 处", fixCount))
 	}
-	a.log("info", "字幕 "+strings.Join(fixParts, "、"))
+	a.logf("info", "字幕 %s", strings.Join(fixParts, "、"))
 
 	dir := filepath.Dir(subtitleFile)
 	stem := strings.TrimSuffix(filepath.Base(subtitleFile), filepath.Ext(subtitleFile))
@@ -3628,8 +3627,8 @@ func (a *App) testSubtitleRender(videoFile, subtitleFile string, videoDuration f
 		hideWindow(cmd)
 		_, err := cmd.CombinedOutput()
 		if err != nil {
-			a.log("warn", fmt.Sprintf("字幕渲染失败 @ %.0fs", ss))
-			return fmt.Sprintf("字幕在 %.0f 秒无法渲染", ss)
+			a.logf("warn", "字幕渲染失败 @ %.0fs", ss)
+			return a.trf("字幕在 %.0f 秒无法渲染", ss)
 		}
 	}
 	return ""
@@ -3720,7 +3719,7 @@ func (a *App) preRemuxIfNeeded(videoFile string, info *videoInfo) string {
 		return ""
 	}
 
-	a.log("info", fmt.Sprintf("预处理重封装 %s · %d kbps", friendlyFileSize(fi.Size()), info.VideoBitrateKbps))
+	a.logf("info", "预处理重封装 %s · %d kbps", friendlyFileSize(fi.Size()), info.VideoBitrateKbps)
 
 	ext := filepath.Ext(videoFile)
 	tmpPath := filepath.Join(filepath.Dir(videoFile),
@@ -3745,7 +3744,7 @@ func (a *App) preRemuxIfNeeded(videoFile string, info *videoInfo) string {
 	}()
 
 	if err := cmd.Start(); err != nil {
-		a.log("warn", "重封装启动失败，改用原文件: "+err.Error())
+		a.logf("warn", "重封装启动失败，改用原文件: %s", err.Error())
 		return ""
 	}
 	if err := cmd.Wait(); err != nil {
@@ -3913,7 +3912,7 @@ func (a *App) EditMetadata(videoFile, outputDir, title, year, comment string) bo
 	}
 	args = append(args, "-c", "copy", outputFile)
 
-	a.log("info", "写入元数据: "+filepath.Base(videoFile))
+	a.logf("info", "写入元数据: %s", filepath.Base(videoFile))
 	cmd := exec.Command(args[0], args[1:]...)
 	hideWindow(cmd)
 	out, err := cmd.CombinedOutput()
@@ -3922,11 +3921,11 @@ func (a *App) EditMetadata(videoFile, outputDir, title, year, comment string) bo
 		if len(errStr) > 300 {
 			errStr = errStr[len(errStr)-300:]
 		}
-		a.log("error", "写入失败: "+errStr)
+		a.logf("error", "写入失败: %s", errStr)
 		return false
 	}
 
-	a.log("ok", "元数据 → "+filepath.Base(outputFile))
+	a.logf("ok", "元数据 → %s", filepath.Base(outputFile))
 	return true
 }
 
@@ -4057,7 +4056,7 @@ func assStyleToLine(s ASSStyle) string {
 func (a *App) ReadASSStyles(filePath string) []ASSStyle {
 	data, err := os.ReadFile(filePath)
 	if err != nil {
-		a.log("error", "无法读取文件: "+err.Error())
+		a.logf("error", "无法读取文件: %s", err.Error())
 		return nil
 	}
 	lines := strings.Split(strings.ReplaceAll(decodeTextFile(data), "\r\n", "\n"), "\n")
@@ -4087,7 +4086,7 @@ func (a *App) ReadASSStyles(filePath string) []ASSStyle {
 func (a *App) WriteASSStyles(filePath, outPath string, styles []ASSStyle) bool {
 	data, err := os.ReadFile(filePath)
 	if err != nil {
-		a.log("error", "无法读取文件: "+err.Error())
+		a.logf("error", "无法读取文件: %s", err.Error())
 		return false
 	}
 	if outPath == "" {
@@ -4125,10 +4124,10 @@ func (a *App) WriteASSStyles(filePath, outPath string, styles []ASSStyle) bool {
 	}
 
 	if err := os.WriteFile(outPath, []byte(strings.Join(out, "\n")), 0644); err != nil {
-		a.log("error", "写入文件失败: "+err.Error())
+		a.logf("error", "写入文件失败: %s", err.Error())
 		return false
 	}
-	a.log("ok", "ASS 样式已保存: "+filepath.Base(outPath))
+	a.logf("ok", "ASS 样式已保存: %s", filepath.Base(outPath))
 	return true
 }
 
@@ -4153,7 +4152,7 @@ func (a *App) AddToQueue(opts ProcessOptions, name string) string {
 	a.queueMu.Lock()
 	a.queue = append(a.queue, t)
 	a.queueMu.Unlock()
-	a.log("info", fmt.Sprintf("排队 %s · 队列 %d", name, len(a.queue)))
+	a.logf("info", "排队 %s · 队列 %d", name, len(a.queue))
 	a.emitQueue()
 	return t.ID
 }
@@ -4226,8 +4225,7 @@ func (a *App) StartQueue(scheduledTime, postAction string) bool {
 				target = target.Add(24 * time.Hour)
 			}
 			delay = time.Until(target)
-			a.log("info", fmt.Sprintf("队列 %s 开始 · %.0f 分钟后",
-				scheduledTime, delay.Minutes()))
+			a.logf("info", "队列 %s 开始 · %.0f 分钟后", scheduledTime, delay.Minutes())
 		}
 	}
 
@@ -4281,16 +4279,16 @@ func (a *App) ResetCancelledTasks() {
 	a.emitQueue()
 }
 
-func queueOutcome(ok, stopped bool, attempt int) (status, errMsg string) {
+func (a *App) queueOutcome(ok, stopped bool, attempt int) (status, errMsg string) {
 	switch {
 	case ok:
 		return "done", ""
 	case stopped:
-		return "cancelled", "已停止"
+		return "cancelled", a.tr("已停止")
 	case attempt < queueMaxAttempts:
-		return "pending", fmt.Sprintf("第 %d 次失败，将自动重试", attempt)
+		return "pending", a.trf("第 %d 次失败，将自动重试", attempt)
 	default:
-		return "failed", fmt.Sprintf("处理失败（已尝试 %d 次），请查看日志", attempt)
+		return "failed", a.trf("处理失败（已尝试 %d 次），请查看日志", attempt)
 	}
 }
 
@@ -4350,15 +4348,15 @@ func (a *App) runQueueWorker(postAction string) {
 		attempt := next.Attempts
 		a.queueMu.Unlock()
 		if attempt > 1 {
-			a.log("info", fmt.Sprintf("▶ 重试 %d: %s", attempt, next.Name))
+			a.logf("info", "▶ 重试 %d: %s", attempt, next.Name)
 		} else {
-			a.log("info", "▶ "+next.Name)
+			a.logf("info", "▶ %s", next.Name)
 		}
 		started := time.Now()
 		ok := a.ProcessFiles(next.Opts)
 		spent := time.Since(started).Seconds()
 
-		status, errMsg := queueOutcome(ok, a.stopped.Load(), attempt)
+		status, errMsg := a.queueOutcome(ok, a.stopped.Load(), attempt)
 		a.queueMu.Lock()
 		next.FinishedAt = time.Now().Format("15:04:05")
 		next.Status, next.Err = status, errMsg
@@ -4376,12 +4374,9 @@ func (a *App) runQueueWorker(postAction string) {
 		a.emitQueue()
 	}
 
-	a.log("ok", fmt.Sprintf("队列完成 %d 成功 / %d 失败%s · %s",
-		doneCount, failCount,
-		map[bool]string{true: fmt.Sprintf(" · 重试 %d 次", retryCount), false: ""}[retryCount > 0],
-		friendlyDuration(totalSpent)))
+	a.logf("ok", "队列完成 %d 成功 / %d 失败%s · %s", doneCount, failCount, map[bool]string{true: fmt.Sprintf(" · 重试 %d 次", retryCount), false: ""}[retryCount > 0], friendlyDuration(totalSpent))
 	if len(failedNames) > 0 {
-		a.log("warn", "失败: "+strings.Join(failedNames, "、"))
+		a.logf("warn", "失败: %s", strings.Join(failedNames, "、"))
 	}
 
 	switch postAction {
@@ -4452,13 +4447,12 @@ func (a *App) ScoreVMAF(refFile, distFile string) *VMAFResult {
 		return nil
 	}
 	if refInfo.Width != distInfo.Width || refInfo.Height != distInfo.Height {
-		a.log("error", fmt.Sprintf("分辨率不一致 %dx%d vs %dx%d", refInfo.Width, refInfo.Height, distInfo.Width, distInfo.Height))
+		a.logf("error", "分辨率不一致 %dx%d vs %dx%d", refInfo.Width, refInfo.Height, distInfo.Width, distInfo.Height)
 		return nil
 	}
 	if refInfo.Duration > 0 && distInfo.Duration > 0 {
 		if math.Abs(refInfo.Duration-distInfo.Duration) > math.Max(2, refInfo.Duration*0.02) {
-			a.log("warn", fmt.Sprintf("时长差 %s vs %s，评分可能失真",
-				friendlyDuration(refInfo.Duration), friendlyDuration(distInfo.Duration)))
+			a.logf("warn", "时长差 %s vs %s，评分可能失真", friendlyDuration(refInfo.Duration), friendlyDuration(distInfo.Duration))
 		}
 	}
 
@@ -4467,7 +4461,7 @@ func (a *App) ScoreVMAF(refFile, distFile string) *VMAFResult {
 	chkOut, _ := chkCmd.CombinedOutput()
 	hasVMAF := strings.Contains(decodeGBK(chkOut), "libvmaf")
 
-	a.log("info", fmt.Sprintf("评分 %s vs %s", filepath.Base(refFile), filepath.Base(distFile)))
+	a.logf("info", "评分 %s vs %s", filepath.Base(refFile), filepath.Base(distFile))
 
 	result := &VMAFResult{HasVMAF: hasVMAF}
 
@@ -4488,7 +4482,7 @@ func (a *App) ScoreVMAF(refFile, distFile string) *VMAFResult {
 		if len(s) > 400 {
 			s = s[len(s)-400:]
 		}
-		a.log("error", "PSNR/SSIM 计算失败: "+strings.TrimSpace(s))
+		a.logf("error", "PSNR/SSIM 计算失败: %s", strings.TrimSpace(s))
 		return nil
 	}
 
@@ -4513,17 +4507,16 @@ func (a *App) ScoreVMAF(refFile, distFile string) *VMAFResult {
 			if len(s) > 400 {
 				s = s[len(s)-400:]
 			}
-			a.log("warn", "VMAF 计算失败: "+strings.TrimSpace(s))
+			a.logf("warn", "VMAF 计算失败: %s", strings.TrimSpace(s))
 		} else {
 			result.VMAF = parseVMAFJson(vmafLog)
 		}
 	}
 
 	if hasVMAF {
-		a.log("ok", fmt.Sprintf("VMAF=%.2f  PSNR=%.2f dB  SSIM=%.4f",
-			result.VMAF, result.PSNR, result.SSIM))
+		a.logf("ok", "VMAF=%.2f  PSNR=%.2f dB  SSIM=%.4f", result.VMAF, result.PSNR, result.SSIM)
 	} else {
-		a.log("ok", fmt.Sprintf("PSNR=%.2f dB  SSIM=%.4f", result.PSNR, result.SSIM))
+		a.logf("ok", "PSNR=%.2f dB  SSIM=%.4f", result.PSNR, result.SSIM)
 	}
 	return result
 }
@@ -4716,8 +4709,7 @@ func (a *App) PreviewCompress(opts ProcessOptions) *PreviewResult {
 	if codec == "" {
 		codec = "h264"
 	}
-	a.log("info", fmt.Sprintf("试算 %s · %d 段 %.0fs · Q%d %s %s",
-		filepath.Base(videoFile), len(samplePositions), clipDur, opts.CRF, strings.ToUpper(codec), opts.Encoder))
+	a.logf("info", "试算 %s · %d 段 %.0fs · Q%d %s %s", filepath.Base(videoFile), len(samplePositions), clipDur, opts.CRF, strings.ToUpper(codec), opts.Encoder)
 
 	var ratios []float64
 	var midCompFile string
@@ -4737,7 +4729,7 @@ func (a *App) PreviewCompress(opts ProcessOptions) *PreviewResult {
 		tmpFiles = append(tmpFiles, clipFile, compFile)
 
 		posLabel := fmt.Sprintf("%.0f%%", pos*100)
-		a.log("info", fmt.Sprintf("  采样 %d/%d %s", i+1, len(samplePositions), posLabel))
+		a.logf("info", "  采样 %d/%d %s", i+1, len(samplePositions), posLabel)
 
 		clipCmd := exec.Command("ffmpeg", "-y",
 			"-ss", fmt.Sprintf("%.3f", startSec),
@@ -4746,7 +4738,7 @@ func (a *App) PreviewCompress(opts ProcessOptions) *PreviewResult {
 			"-c", "copy", clipFile)
 		hideWindow(clipCmd)
 		if out, err := clipCmd.CombinedOutput(); err != nil {
-			a.log("warn", fmt.Sprintf("  采样 %s 提取失败，跳过: %s", posLabel, friendlyErrorMsg(decodeGBK(out), opts.Encoder, false)))
+			a.logf("warn", "  采样 %s 提取失败，跳过: %s", posLabel, friendlyErrorMsg(decodeGBK(out), opts.Encoder, false))
 			continue
 		}
 
@@ -4762,7 +4754,7 @@ func (a *App) PreviewCompress(opts ProcessOptions) *PreviewResult {
 		compCmd := exec.Command(compArgs[0], compArgs[1:]...)
 		hideWindow(compCmd)
 		if out, err := compCmd.CombinedOutput(); err != nil {
-			a.log("warn", fmt.Sprintf("  采样 %s 压缩失败，跳过: %s", posLabel, friendlyErrorMsg(decodeGBK(out), opts.Encoder, false)))
+			a.logf("warn", "  采样 %s 压缩失败，跳过: %s", posLabel, friendlyErrorMsg(decodeGBK(out), opts.Encoder, false))
 			continue
 		}
 
@@ -4776,7 +4768,7 @@ func (a *App) PreviewCompress(opts ProcessOptions) *PreviewResult {
 		if clipOrigMB > 0 {
 			r := clipCompMB / clipOrigMB
 			ratios = append(ratios, r)
-			a.log("info", fmt.Sprintf("  采样 %s 压缩比=%.0f%%", posLabel, r*100))
+			a.logf("info", "  采样 %s 压缩比=%.0f%%", posLabel, r*100)
 		}
 
 		if i == midIdx {
@@ -4846,8 +4838,7 @@ func (a *App) PreviewCompress(opts ProcessOptions) *PreviewResult {
 		Codec:           codecLabel,
 		CRF:             opts.CRF,
 	}
-	a.log("ok", fmt.Sprintf("试算 %s → %s · %.0f%%",
-		fmtSizeMB(origSizeMB), fmtSizeMB(estMB), displayRatio*100))
+	a.logf("ok", "试算 %s → %s · %.0f%%", fmtSizeMB(origSizeMB), fmtSizeMB(estMB), displayRatio*100)
 	return result
 }
 
@@ -5061,7 +5052,7 @@ func (a *App) cleanupTempArtifacts(dir string) {
 			continue
 		}
 		if muxerTempIsSoleCopy(dir, name) {
-			a.log("warn", "临时产物无成品，保留 "+name)
+			a.logf("warn", "临时产物无成品，保留 %s", name)
 			continue
 		}
 		os.Remove(filepath.Join(dir, name))
@@ -5772,7 +5763,7 @@ func (a *App) LoadSubtitle(filePath string) []SubtitleEntry {
 	}
 	data, err := os.ReadFile(filePath)
 	if err != nil {
-		a.log("error", "读取字幕失败: "+err.Error())
+		a.logf("error", "读取字幕失败: %s", err.Error())
 		return nil
 	}
 	content := strings.ReplaceAll(decodeTextFile(data), "\r\n", "\n")
@@ -6024,7 +6015,7 @@ func (a *App) SaveSubtitle(originalFilePath, outputFilePath string, entries []Su
 	if entries[0].Format == "ass" || entries[0].Format == "ssa" {
 		origData, err := os.ReadFile(originalFilePath)
 		if err != nil {
-			a.log("error", "读取原始文件失败: "+err.Error())
+			a.logf("error", "读取原始文件失败: %s", err.Error())
 			return false
 		}
 		origLines := strings.Split(strings.ReplaceAll(decodeTextFile(origData), "\r\n", "\n"), "\n")
@@ -6113,10 +6104,10 @@ func (a *App) SaveSubtitle(originalFilePath, outputFilePath string, entries []Su
 		content = strings.TrimRight(sb.String(), "\n") + "\n"
 	}
 	if err := os.WriteFile(outputFilePath, []byte(content), 0644); err != nil {
-		a.log("error", "保存失败: "+err.Error())
+		a.logf("error", "保存失败: %s", err.Error())
 		return false
 	}
-	a.log("ok", "字幕已保存 → "+filepath.Base(outputFilePath))
+	a.logf("ok", "字幕已保存 → %s", filepath.Base(outputFilePath))
 	return true
 }
 
@@ -6309,7 +6300,7 @@ func (a *App) GenerateSubtitlePreview(opts ProcessOptions) bool {
 		return false
 	}
 	videoFiles = dedupBasenames(videoFiles, func(kept, dropped string) {
-		a.log("warn", "同名跳过: "+filepath.Base(dropped))
+		a.logf("warn", "同名跳过: %s", filepath.Base(dropped))
 	})
 	pairs := pairVideosAndSubsByDir(videoFiles, subtitleFiles, false, nil)
 	if len(pairs) == 0 {
@@ -6317,11 +6308,11 @@ func (a *App) GenerateSubtitlePreview(opts ProcessOptions) bool {
 		return false
 	}
 	if err := os.MkdirAll(opts.OutputDir, 0755); err != nil {
-		a.log("error", "创建输出目录失败: "+err.Error())
+		a.logf("error", "创建输出目录失败: %s", err.Error())
 		return false
 	}
 	ok := true
-	a.log("info", fmt.Sprintf("字幕预览: 共 %d 组，输出到 %s", len(pairs), opts.OutputDir))
+	a.logf("info", "字幕预览: 共 %d 组，输出到 %s", len(pairs), opts.OutputDir)
 	for _, p := range pairs {
 		if a.stopped.Load() {
 			a.log("warn", "字幕预览已取消")
@@ -6340,13 +6331,13 @@ func (a *App) GenerateSubtitlePreview(opts ProcessOptions) bool {
 func (a *App) generateSubtitlePreviewSingle(videoFile, subtitleFile string, opts ProcessOptions) bool {
 	info, err := getVideoInfo(videoFile)
 	if err != nil {
-		a.log("error", "无法读取视频信息: "+filepath.Base(videoFile)+" - "+err.Error())
+		a.logf("error", "无法读取视频信息: %s - %s", filepath.Base(videoFile), err.Error())
 		return false
 	}
 	stem := cleanFilename(strings.TrimSuffix(filepath.Base(videoFile), filepath.Ext(videoFile)))
 	outDir := filepath.Join(opts.OutputDir, stem+".字幕预览")
 	if err := os.MkdirAll(outDir, 0755); err != nil {
-		a.log("error", "创建字幕预览目录失败: "+err.Error())
+		a.logf("error", "创建字幕预览目录失败: %s", err.Error())
 		return false
 	}
 	originalVideoFile := videoFile
@@ -6368,7 +6359,7 @@ func (a *App) generateSubtitlePreviewSingle(videoFile, subtitleFile string, opts
 		a.log("info", "图形字幕预览: 跳过整片预合成，改用采样点小片段生成预览")
 	}
 	points := a.pickSubtitlePreviewPoints(subtitleForRender, info.Duration)
-	a.log("info", fmt.Sprintf("字幕预览 %s · %d 张", filepath.Base(originalVideoFile), len(points)))
+	a.logf("info", "字幕预览 %s · %d 张", filepath.Base(originalVideoFile), len(points))
 	var made []string
 	var failed []string
 	for i, pt := range points {
@@ -6377,7 +6368,7 @@ func (a *App) generateSubtitlePreviewSingle(videoFile, subtitleFile string, opts
 		}
 		name := fmt.Sprintf("%02d_%s_%s.jpg", i+1, sanitizePreviewName(pt.Label), secondsToFileTime(pt.Sec))
 		outFile := filepath.Join(outDir, name)
-		a.log("info", fmt.Sprintf("截图 %d/%d %s %s", i+1, len(points), pt.Label, friendlyDuration(pt.Sec)))
+		a.logf("info", "截图 %d/%d %s %s", i+1, len(points), pt.Label, friendlyDuration(pt.Sec))
 		if a.renderSubtitlePreviewFrame(videoFile, subtitleForRender, outFile, pt.Sec, opts, info, isBitmapSub, subEmbedded, outDir) {
 			made = append(made, name)
 		} else {
@@ -6387,13 +6378,13 @@ func (a *App) generateSubtitlePreviewSingle(videoFile, subtitleFile string, opts
 	report := a.buildSubtitlePreviewReport(originalVideoFile, subtitleFile, points, made, failed)
 	reportPath := filepath.Join(outDir, "字幕预览报告.txt")
 	if err := os.WriteFile(reportPath, []byte(report), 0644); err != nil {
-		a.log("warn", "写入预览报告失败: "+err.Error())
+		a.logf("warn", "写入预览报告失败: %s", err.Error())
 	}
 	if len(made) == 0 {
-		a.log("error", "字幕预览生成失败: "+filepath.Base(subtitleFile))
+		a.logf("error", "字幕预览生成失败: %s", filepath.Base(subtitleFile))
 		return false
 	}
-	a.log("ok", fmt.Sprintf("字幕预览 %s · %d 张", filepath.Base(outDir), len(made)))
+	a.logf("ok", "字幕预览 %s · %d 张", filepath.Base(outDir), len(made))
 	return true
 }
 
@@ -6624,7 +6615,7 @@ func (a *App) renderSubtitlePreviewFrame(videoFile, subtitleFile, outFile string
 	if len(errStr) > 220 {
 		errStr = errStr[len(errStr)-220:]
 	}
-	a.log("warn", fmt.Sprintf("预览截图失败 %.1fs: %s", sec, errStr))
+	a.logf("warn", "预览截图失败 %.1fs: %s", sec, errStr)
 	return false
 }
 
@@ -6651,7 +6642,7 @@ func (a *App) renderBitmapSubtitlePreviewFrame(videoFile, subtitleFile, outFile 
 		if len(errStr) > 220 {
 			errStr = errStr[len(errStr)-220:]
 		}
-		a.log("warn", fmt.Sprintf("图形字幕预览小片段生成失败 %.1fs: %s", sec, errStr))
+		a.logf("warn", "图形字幕预览小片段生成失败 %.1fs: %s", sec, errStr)
 		return false
 	}
 
@@ -6805,7 +6796,7 @@ func (a *App) ShiftSubtitleFile(inputFile, outputDir string, offsetSec float64) 
 	}
 	data, err := os.ReadFile(inputFile)
 	if err != nil {
-		a.log("error", "读取失败: "+err.Error())
+		a.logf("error", "读取失败: %s", err.Error())
 		return false
 	}
 	if err := os.MkdirAll(outputDir, 0755); err != nil {
@@ -6820,13 +6811,13 @@ func (a *App) ShiftSubtitleFile(inputFile, outputDir string, offsetSec float64) 
 	stem := strings.TrimSuffix(filepath.Base(inputFile), ext)
 	outFile := filepath.Join(outputDir, fmt.Sprintf("%s.shifted(%s%.1fs)%s", stem, sign, offsetSec, ext))
 	if err := os.WriteFile(outFile, []byte(result), 0644); err != nil {
-		a.log("error", "写入失败: "+err.Error())
+		a.logf("error", "写入失败: %s", err.Error())
 		return false
 	}
 	if ext == ".srt" {
 		cleanSRTFile(outFile)
 	}
-	a.log("ok", "偏移 → "+filepath.Base(outFile))
+	a.logf("ok", "偏移 → %s", filepath.Base(outFile))
 	return true
 }
 
@@ -6864,21 +6855,21 @@ func (a *App) ConcatVideos(files []string, outputDir, outputName string, copyMod
 		if incompat[extLower] {
 			stem := strings.TrimSuffix(outputName, filepath.Ext(outputName))
 			outputName = stem + ".mp4"
-			a.log("warn", fmt.Sprintf("%s 不支持 H.265，改为 .mp4", extLower))
+			a.logf("warn", "%s 不支持 H.265，改为 .mp4", extLower)
 		}
 	}
 	outFile := filepath.Join(outputDir, outputName)
 	outFile = a.safeOutputPath(outFile, files)
 	outputName = filepath.Base(outFile)
 
-	a.log("info", fmt.Sprintf("合并 %d 个文件 → %s", len(files), outputName))
+	a.logf("info", "合并 %d 个文件 → %s", len(files), outputName)
 
 	infos := make([]*videoInfo, len(files))
 	var totalDuration float64
 	for i, f := range files {
 		fi, e := getVideoInfo(f)
 		if e != nil {
-			a.log("warn", "信息读取失败: "+filepath.Base(f))
+			a.logf("warn", "信息读取失败: %s", filepath.Base(f))
 			continue
 		}
 		infos[i] = fi
@@ -6894,7 +6885,7 @@ func (a *App) ConcatVideos(files []string, outputDir, outputName string, copyMod
 	if totalDuration <= 0 {
 		totalDuration = 3600
 	}
-	a.log("info", "总时长 "+friendlyDuration(totalDuration))
+	a.logf("info", "总时长 %s", friendlyDuration(totalDuration))
 
 	if copyMode {
 		listFile := uniqueTempPath("muxer_concat_list", ".txt")
@@ -6903,7 +6894,7 @@ func (a *App) ConcatVideos(files []string, outputDir, outputName string, copyMod
 			sb.WriteString(fmt.Sprintf("file '%s'\n", strings.ReplaceAll(f, "'", "\\'")))
 		}
 		if err := os.WriteFile(listFile, []byte(sb.String()), 0644); err != nil {
-			a.log("error", "写入临时文件列表失败: "+err.Error())
+			a.logf("error", "写入临时文件列表失败: %s", err.Error())
 			return false
 		}
 		defer os.Remove(listFile)
@@ -6919,7 +6910,7 @@ func (a *App) ConcatVideos(files []string, outputDir, outputName string, copyMod
 			}
 		}
 		if len(noAudio) > 0 && len(noAudio) < len(files) {
-			a.log("warn", fmt.Sprintf("无音频，可能音画不同步: %s", strings.Join(noAudio, "、")))
+			a.logf("warn", "无音频，可能音画不同步: %s", strings.Join(noAudio, "、"))
 		}
 		cmd := exec.Command("ffmpeg", "-y",
 			"-f", "concat", "-safe", "0",
@@ -6933,17 +6924,17 @@ func (a *App) ConcatVideos(files []string, outputDir, outputName string, copyMod
 				a.log("warn", "合并已取消")
 				return false
 			}
-			a.log("error", "合并失败: "+friendlyErrorMsg(errMsg, "", false))
+			a.logf("error", "合并失败: %s", friendlyErrorMsg(errMsg, "", false))
 			return false
 		}
 	} else {
 
 		cq := autoNvencCQ(refInfo.VideoBitrateKbps, refInfo.Height)
-		a.log("info", fmt.Sprintf("CQ %d", cq))
+		a.logf("info", "CQ %d", cq)
 
 		scaleH := autoNvencScaleHeight(refInfo.Height)
 		if scaleH > 0 && scaleH != refInfo.Height {
-			a.log("info", fmt.Sprintf("缩放 %dp → %dp", refInfo.Height, scaleH))
+			a.logf("info", "缩放 %dp → %dp", refInfo.Height, scaleH)
 		} else {
 			scaleH = 0
 		}
@@ -6955,7 +6946,7 @@ func (a *App) ConcatVideos(files []string, outputDir, outputName string, copyMod
 			"-spatial-aq", "1", "-aq-strength", "8",
 		}
 		encArgs = append(encArgs, nvencTuneArgs("hevc_nvenc")...)
-		a.log("info", fmt.Sprintf("转码合并 NVENC H.265 CQ %d", cq))
+		a.logf("info", "转码合并 NVENC H.265 CQ %d", cq)
 
 		n := len(files)
 
@@ -6968,7 +6959,7 @@ func (a *App) ConcatVideos(files []string, outputDir, outputName string, copyMod
 			}
 			if len(fi.AudioCodecs) == 0 {
 				if fi.Duration <= 0 {
-					a.log("error", fmt.Sprintf("文件既无音频轨也无法读取时长，无法合并: %s", filepath.Base(files[i])))
+					a.logf("error", "文件既无音频轨也无法读取时长，无法合并: %s", filepath.Base(files[i]))
 					return false
 				}
 				needSilence[i] = true
@@ -6999,10 +6990,10 @@ func (a *App) ConcatVideos(files []string, outputDir, outputName string, copyMod
 					names = append(names, filepath.Base(files[i]))
 				}
 			}
-			a.log("warn", fmt.Sprintf("补静音: %s", strings.Join(names, "、")))
+			a.logf("warn", "补静音: %s", strings.Join(names, "、"))
 		}
 		if needVideoNorm {
-			a.log("warn", fmt.Sprintf("分辨率不一致，统一为 %dx%d", refW, refH))
+			a.logf("warn", "分辨率不一致，统一为 %dx%d", refW, refH)
 		}
 
 		var normParts []string
@@ -7048,10 +7039,10 @@ func (a *App) ConcatVideos(files []string, outputDir, outputName string, copyMod
 				defer os.Remove(p)
 				dynAdBumper = p
 				dynAdHeadPad, dynAdTailPad = dynAdPads(headAd, tailAd, dur)
-				a.log("info", fmt.Sprintf("厂标 %s %.1fs", dynAdDescribe(headAd, tailAd), dynAdHeadPad+dynAdTailPad))
+				a.logf("info", "厂标 %s %.1fs", dynAdDescribe(headAd, tailAd), dynAdHeadPad+dynAdTailPad)
 			} else {
 				dynAd = false
-				a.log("warn", "厂标跳过，改用文字标注: "+err.Error())
+				a.logf("warn", "厂标跳过，改用文字标注: %s", err.Error())
 			}
 		}
 
@@ -7069,7 +7060,7 @@ func (a *App) ConcatVideos(files []string, outputDir, outputName string, copyMod
 				dt := fmt.Sprintf("drawtext=text='%s':fontcolor=white:fontsize=%d:x=(w-tw)/2:y=36:shadowcolor=black@0.5:shadowx=2:shadowy=2:enable='between(t\\,1.0\\,%.1f)'%s",
 					adEscaped, adSize, headEnd, adFont)
 				vfParts = append(vfParts, dt)
-				a.log("info", fmt.Sprintf("片头标注 %s %.1fs", adText, headEnd))
+				a.logf("info", "片头标注 %s %.1fs", adText, headEnd)
 			}
 			if tailAd {
 				tailStart := totalDuration - 9
@@ -7083,7 +7074,7 @@ func (a *App) ConcatVideos(files []string, outputDir, outputName string, copyMod
 				dt := fmt.Sprintf("drawtext=text='%s':fontcolor=white:fontsize=%d:x=(w-tw)/2:y=36:shadowcolor=black@0.5:shadowx=2:shadowy=2:enable='between(t\\,%.1f\\,%.1f)'%s",
 					adEscaped, adSize, tailStart, tailEnd, adFont)
 				vfParts = append(vfParts, dt)
-				a.log("info", fmt.Sprintf("片尾标注 %s %.1fs", adText, tailEnd-tailStart))
+				a.logf("info", "片尾标注 %s %.1fs", adText, tailEnd-tailStart)
 			}
 		}
 
@@ -7109,7 +7100,7 @@ func (a *App) ConcatVideos(files []string, outputDir, outputName string, copyMod
 				}
 				wmStart := segStart + float64(rand.Intn(int(segEnd-segStart)+1))
 				wmEnd := wmStart + wmDuration
-				a.log("info", fmt.Sprintf("水印 %d/%d %s-%s", i+1, wmCount, friendlyDuration(wmStart), friendlyDuration(wmEnd)))
+				a.logf("info", "水印 %d/%d %s-%s", i+1, wmCount, friendlyDuration(wmStart), friendlyDuration(wmEnd))
 				dt := fmt.Sprintf("drawtext=text='%s':fontcolor=white@0.48:fontsize=%d:x=w-tw-42:y=36:shadowcolor=black@0.35:shadowx=1:shadowy=1:enable='between(t\\,%.1f\\,%.1f)'%s",
 					wmEsc, wmSize, wmStart, wmEnd, wmFont)
 				vfParts = append(vfParts, dt)
@@ -7168,12 +7159,12 @@ func (a *App) ConcatVideos(files []string, outputDir, outputName string, copyMod
 				a.log("warn", "合并已取消")
 				return false
 			}
-			a.log("error", "合并失败: "+friendlyErrorMsg(errMsg, "nvenc", true))
+			a.logf("error", "合并失败: %s", friendlyErrorMsg(errMsg, "nvenc", true))
 			return false
 		}
 	}
 
-	a.log("ok", "合并 → "+filepath.Base(outFile))
+	a.logf("ok", "合并 → %s", filepath.Base(outFile))
 	return true
 }
 
@@ -7298,16 +7289,16 @@ func (a *App) TrimVideo(inputFile, outputDir, startTime, endTime string, copyMod
 		return false
 	}
 	if endSec <= startSec {
-		a.log("error", fmt.Sprintf("结束时间早于开始时间 %s → %s", startTime, endTime))
+		a.logf("error", "结束时间早于开始时间 %s → %s", startTime, endTime)
 		return false
 	}
 	if dur, derr := getVideoDuration(inputFile); derr == nil && dur > 0 {
 		if startSec >= dur {
-			a.log("error", fmt.Sprintf("开始时间 %s 超出视频总长 %s", startTime, friendlyDuration(dur)))
+			a.logf("error", "开始时间 %s 超出视频总长 %s", startTime, friendlyDuration(dur))
 			return false
 		}
 		if endSec > dur+0.5 {
-			a.log("warn", fmt.Sprintf("结束时间 %s 超出视频总长 %s，将裁到片尾", endTime, friendlyDuration(dur)))
+			a.logf("warn", "结束时间 %s 超出视频总长 %s，将裁到片尾", endTime, friendlyDuration(dur))
 		}
 	}
 
@@ -7321,7 +7312,7 @@ func (a *App) TrimVideo(inputFile, outputDir, startTime, endTime string, copyMod
 	if copyMode {
 		a.log("info", "无损裁剪 关键帧对齐")
 	}
-	a.log("info", fmt.Sprintf("裁剪 %s · %s → %s", filepath.Base(inputFile), startTime, endTime))
+	a.logf("info", "裁剪 %s · %s → %s", filepath.Base(inputFile), startTime, endTime)
 
 	var args []string
 	if copyMode {
@@ -7343,10 +7334,10 @@ func (a *App) TrimVideo(inputFile, outputDir, startTime, endTime string, copyMod
 		if len(errStr) > 300 {
 			errStr = errStr[len(errStr)-300:]
 		}
-		a.log("error", "裁剪失败: "+errStr)
+		a.logf("error", "裁剪失败: %s", errStr)
 		return false
 	}
-	a.log("ok", "裁剪 → "+filepath.Base(outFile))
+	a.logf("ok", "裁剪 → %s", filepath.Base(outFile))
 	return true
 }
 
@@ -7382,7 +7373,7 @@ func (a *App) GenerateThumbnailGrid(videoFile, outputDir string, cols, rows int)
 	}
 	info, err := getVideoInfo(videoFile)
 	if err != nil {
-		a.log("error", "无法读取视频信息: "+err.Error())
+		a.logf("error", "无法读取视频信息: %s", err.Error())
 		return false
 	}
 	if err := os.MkdirAll(outputDir, 0755); err != nil {
@@ -7395,7 +7386,7 @@ func (a *App) GenerateThumbnailGrid(videoFile, outputDir string, cols, rows int)
 		return false
 	}
 	if cols < 1 || rows < 1 || cols > 10 || rows > 10 {
-		a.log("error", fmt.Sprintf("缩略图行列数无效 %dx%d", cols, rows))
+		a.logf("error", "缩略图行列数无效 %dx%d", cols, rows)
 		return false
 	}
 	total := cols * rows
@@ -7406,7 +7397,7 @@ func (a *App) GenerateThumbnailGrid(videoFile, outputDir string, cols, rows int)
 	outFile := filepath.Join(outputDir, fmt.Sprintf("%s_preview_%dx%d.jpg", stem, cols, rows))
 	outFile = a.safeOutputPath(outFile, []string{videoFile})
 
-	a.log("info", fmt.Sprintf("缩略图 %dx%d → %s", cols, rows, filepath.Base(outFile)))
+	a.logf("info", "缩略图 %dx%d → %s", cols, rows, filepath.Base(outFile))
 	cmd := exec.Command("ffmpeg", "-y", "-i", videoFile, "-vf", vf, "-frames:v", "1", "-q:v", "2", outFile)
 	hideWindow(cmd)
 	out, err := a.runCancellableCmd(cmd)
@@ -7419,10 +7410,10 @@ func (a *App) GenerateThumbnailGrid(videoFile, outputDir string, cols, rows int)
 		if len(errStr) > 300 {
 			errStr = errStr[len(errStr)-300:]
 		}
-		a.log("error", "生成失败: "+errStr)
+		a.logf("error", "生成失败: %s", errStr)
 		return false
 	}
-	a.log("ok", "缩略图已生成 → "+filepath.Base(outFile))
+	a.logf("ok", "缩略图已生成 → %s", filepath.Base(outFile))
 	return true
 }
 
@@ -7444,7 +7435,7 @@ func (a *App) CheckSubtitleQuality(filePath, outputDir string) bool {
 			a.log("warn", "目录中未找到字幕文件")
 			return false
 		}
-		a.log("info", fmt.Sprintf("批量质量检查: %d 个文件", len(files)))
+		a.logf("info", "批量质量检查: %d 个文件", len(files))
 		ok := true
 		for _, f := range files {
 			if !a.checkSubtitleQualitySingle(f, outputDir) {
@@ -7500,7 +7491,7 @@ func (a *App) checkSubtitleQualitySingle(filePath, outputDir string) bool {
 	}
 
 	if len(issues) == 0 {
-		a.log("ok", fmt.Sprintf("字幕质量检查通过，共 %d 条，未发现问题", len(entries)))
+		a.logf("ok", "字幕质量检查通过，共 %d 条，未发现问题", len(entries))
 		return true
 	}
 
@@ -7527,7 +7518,7 @@ func (a *App) checkSubtitleQualitySingle(filePath, outputDir string) bool {
 		a.log("error", "写入检查报告失败")
 		return false
 	}
-	a.log("warn", fmt.Sprintf("问题 %d 个 · %s", len(issues), filepath.Base(reportPath)))
+	a.logf("warn", "问题 %d 个 · %s", len(issues), filepath.Base(reportPath))
 	return true
 }
 
@@ -7542,7 +7533,7 @@ func (a *App) ConvertToCleanSRT(inputFile, outputDir string) bool {
 			a.log("warn", "目录中未找到字幕文件")
 			return false
 		}
-		a.log("info", fmt.Sprintf("批量转换简洁 SRT: %d 个文件", len(files)))
+		a.logf("info", "批量转换简洁 SRT: %d 个文件", len(files))
 		ok := true
 		for _, f := range files {
 			if !a.convertToCleanSRTSingle(f, outputDir) {
@@ -7570,7 +7561,7 @@ func (a *App) convertToCleanSRTSingle(inputFile, outputDir string) bool {
 		a.log("error", "字幕解析失败或清理后为空")
 		return false
 	}
-	a.log("ok", fmt.Sprintf("简洁 SRT %s · %d 条", filepath.Base(outFile), idx))
+	a.logf("ok", "简洁 SRT %s · %d 条", filepath.Base(outFile), idx)
 	return true
 }
 
@@ -7581,7 +7572,7 @@ func (a *App) buildCleanSRT(inputFile string) (string, int, bool) {
 	}
 	entries, removedCredits := cleanSubtitleCreditEntries(entries)
 	if removedCredits > 0 {
-		a.log("info", fmt.Sprintf("移除无关条目 %d 条", removedCredits))
+		a.logf("info", "移除无关条目 %d 条", removedCredits)
 	}
 	if len(entries) == 0 {
 		return "", 0, false
@@ -7601,14 +7592,14 @@ func (a *App) buildCleanSRT(inputFile string) (string, int, bool) {
 		}
 	}
 	if len(suspicious) > 0 {
-		a.log("info", fmt.Sprintf("广告复核 %s · %d 条", aiProviderLabel(), len(suspicious)))
+		a.logf("info", "广告复核 %s · %d 条", aiProviderLabel(), len(suspicious))
 		if refined, removed, err := cleanSuspiciousSubtitleAds(chatAPIKey(), cleanTexts, suspicious); err == nil {
 			cleanTexts = refined
 			if removed > 0 {
-				a.log("info", fmt.Sprintf("移除广告 %d 条", removed))
+				a.logf("info", "移除广告 %d 条", removed)
 			}
 		} else {
-			a.log("warn", "广告复核失败: "+err.Error())
+			a.logf("warn", "广告复核失败: %s", err.Error())
 		}
 	}
 	var sb strings.Builder
@@ -7657,7 +7648,7 @@ func (a *App) FixSubtitleWithAI(inputFile, outputDir string) bool {
 			a.log("warn", "目录中未找到字幕文件")
 			return false
 		}
-		a.log("info", fmt.Sprintf("批量 %s 修复字幕: %d 个文件", aiProviderLabel(), len(files)))
+		a.logf("info", "批量 %s 修复字幕: %d 个文件", aiProviderLabel(), len(files))
 		ok := true
 		for _, f := range files {
 			if !a.fixSubtitleWithAISingle(f, outputDir) {
@@ -7691,7 +7682,7 @@ func (a *App) fixSubtitleWithAISingle(inputFile, outputDir string) bool {
 
 	entries, removedCredits := cleanSubtitleCreditEntries(entries)
 	if removedCredits > 0 {
-		a.log("info", fmt.Sprintf("移除组信息 %d 条", removedCredits))
+		a.logf("info", "移除组信息 %d 条", removedCredits)
 	}
 	if len(entries) == 0 {
 		a.log("error", "清理后字幕为空")
@@ -7701,7 +7692,7 @@ func (a *App) fixSubtitleWithAISingle(inputFile, outputDir string) bool {
 	units := planSubtitleFix(entries)
 	shape := summarizeFixUnits(units)
 	keepStructure := alreadyStackedBilingual(units)
-	a.log("info", fmt.Sprintf("字幕语言 %s · %d 条", shape, len(entries)))
+	a.logf("info", "字幕语言 %s · %d 条", shape, len(entries))
 	if keepStructure {
 		a.log("info", "中外叠显，仅校对")
 	}
@@ -7714,7 +7705,7 @@ func (a *App) fixSubtitleWithAISingle(inputFile, outputDir string) bool {
 	}
 	if len(redundant) > 0 {
 		entries, units = dropRedundantUnits(entries, units)
-		a.log("info", fmt.Sprintf("丢弃冗余外语 %d 条", len(redundant)))
+		a.logf("info", "丢弃冗余外语 %d 条", len(redundant))
 	}
 	foreignCount := 0
 	for i := range units {
@@ -7723,7 +7714,7 @@ func (a *App) fixSubtitleWithAISingle(inputFile, outputDir string) bool {
 		}
 	}
 	if foreignCount > 0 {
-		a.log("info", fmt.Sprintf("第三语言改写双语 %d 条", foreignCount))
+		a.logf("info", "第三语言改写双语 %d 条", foreignCount)
 	}
 	applyForeignDrops(units)
 
@@ -7792,7 +7783,7 @@ func (a *App) fixSubtitleWithAISingle(inputFile, outputDir string) bool {
 			}
 			if depth >= maxSplitDepth || len(part) <= 5 {
 				if depth == 0 {
-					a.log("warn", fmt.Sprintf("%s %s 失败 %d 条，逐条重试", aiProviderLabel(), label, len(part)))
+					a.logf("warn", "%s %s 失败 %d 条，逐条重试", aiProviderLabel(), label, len(part))
 				}
 				fallback := make([]string, len(part))
 				kept := 0
@@ -7810,12 +7801,12 @@ func (a *App) fixSubtitleWithAISingle(inputFile, outputDir string) bool {
 					}
 				}
 				if kept > 0 {
-					a.log("warn", fmt.Sprintf("保留原文 %d 条", kept))
+					a.logf("warn", "保留原文 %d 条", kept)
 				}
 				return fallback, nil
 			}
 			if depth == 0 {
-				a.log("warn", fmt.Sprintf("%s %s 失败 %d 条，拆分重试", aiProviderLabel(), label, len(part)))
+				a.logf("warn", "%s %s 失败 %d 条，拆分重试", aiProviderLabel(), label, len(part))
 			}
 			mid := len(part) / 2
 			left, errL := run(part[:mid], depth+1)
@@ -7842,7 +7833,7 @@ func (a *App) fixSubtitleWithAISingle(inputFile, outputDir string) bool {
 	send := func(label string, in []string, call func([]string) ([]string, error)) ([]string, error) {
 		uniq, index := dedupeTexts(in)
 		if len(uniq) < len(in) {
-			a.log("info", fmt.Sprintf("%s 去重 %d→%d", label, len(in), len(uniq)))
+			a.logf("info", "%s 去重 %d→%d", label, len(in), len(uniq))
 		}
 		res, err := callWithSplit(label, uniq, call)
 		if err != nil {
@@ -7857,7 +7848,7 @@ func (a *App) fixSubtitleWithAISingle(inputFile, outputDir string) bool {
 
 	for start := 0; start < len(units); start += batchSize {
 		if a.stopped.Load() {
-			a.log("warn", aiProviderLabel()+" 修复已取消")
+			a.logf("warn", "%s 修复已取消", aiProviderLabel())
 			failOut()
 			return false
 		}
@@ -7873,7 +7864,7 @@ func (a *App) fixSubtitleWithAISingle(inputFile, outputDir string) bool {
 				return polishChineseTexts(apiKey, part, prevCtxSrc, prevCtxDst)
 			})
 			if err != nil {
-				a.log("error", aiProviderLabel()+" 修复终止: "+err.Error())
+				a.logf("error", "%s 修复终止: %s", aiProviderLabel(), err.Error())
 				failOut()
 				return false
 			}
@@ -7885,7 +7876,7 @@ func (a *App) fixSubtitleWithAISingle(inputFile, outputDir string) bool {
 				return asrCorrectEnglish(apiKey, part)
 			})
 			if err != nil {
-				a.log("error", aiProviderLabel()+" 修复终止: "+err.Error())
+				a.logf("error", "%s 修复终止: %s", aiProviderLabel(), err.Error())
 				failOut()
 				return false
 			}
@@ -7897,7 +7888,7 @@ func (a *App) fixSubtitleWithAISingle(inputFile, outputDir string) bool {
 				return asrProofreadEnglish(apiKey, part)
 			})
 			if err != nil {
-				a.log("error", aiProviderLabel()+" 修复终止: "+err.Error())
+				a.logf("error", "%s 修复终止: %s", aiProviderLabel(), err.Error())
 				failOut()
 				return false
 			}
@@ -7912,11 +7903,11 @@ func (a *App) fixSubtitleWithAISingle(inputFile, outputDir string) bool {
 			})
 			if err != nil {
 				if a.stopped.Load() || strings.Contains(err.Error(), "已取消") {
-					a.log("warn", aiProviderLabel()+" 修复已取消")
+					a.logf("warn", "%s 修复已取消", aiProviderLabel())
 					failOut()
 					return false
 				}
-				a.log("warn", fmt.Sprintf("第三语言转中文失败，已删除 %d 条: %s", len(foZH), err.Error()))
+				a.logf("warn", "第三语言转中文失败，已删除 %d 条: %s", len(foZH), err.Error())
 				for _, j := range foZH {
 					units[j.ui].foreignDrop = true
 					units[j.ui].addEN = false
@@ -7936,11 +7927,11 @@ func (a *App) fixSubtitleWithAISingle(inputFile, outputDir string) bool {
 			})
 			if err != nil {
 				if a.stopped.Load() || strings.Contains(err.Error(), "已取消") {
-					a.log("warn", aiProviderLabel()+" 修复已取消")
+					a.logf("warn", "%s 修复已取消", aiProviderLabel())
 					failOut()
 					return false
 				}
-				a.log("warn", "补译中文失败，仅保留原文: "+err.Error())
+				a.logf("warn", "补译中文失败，仅保留原文: %s", err.Error())
 			} else {
 				applyAddJobs(units, zhAdd, added, lineLangChinese)
 				setCtx(&zhAddCtxSrc, &zhAddCtxDst, zhIn, added)
@@ -7953,11 +7944,11 @@ func (a *App) fixSubtitleWithAISingle(inputFile, outputDir string) bool {
 			})
 			if err != nil {
 				if a.stopped.Load() || strings.Contains(err.Error(), "已取消") {
-					a.log("warn", aiProviderLabel()+" 修复已取消")
+					a.logf("warn", "%s 修复已取消", aiProviderLabel())
 					failOut()
 					return false
 				}
-				a.log("warn", "补译英文失败，仅保留中文: "+err.Error())
+				a.logf("warn", "补译英文失败，仅保留中文: %s", err.Error())
 			} else {
 				applyAddJobs(units, enAdd, added, lineLangLatin)
 				setCtx(&enAddCtxSrc, &enAddCtxDst, enIn, added)
@@ -7970,11 +7961,11 @@ func (a *App) fixSubtitleWithAISingle(inputFile, outputDir string) bool {
 			})
 			if err != nil {
 				if a.stopped.Load() || strings.Contains(err.Error(), "已取消") {
-					a.log("warn", aiProviderLabel()+" 修复已取消")
+					a.logf("warn", "%s 修复已取消", aiProviderLabel())
 					failOut()
 					return false
 				}
-				a.log("warn", fmt.Sprintf("第三语言转英文失败，已删除 %d 条: %s", len(foEN), err.Error()))
+				a.logf("warn", "第三语言转英文失败，已删除 %d 条: %s", len(foEN), err.Error())
 				for _, j := range foEN {
 					units[j.ui].foreignDrop = true
 				}
@@ -7985,7 +7976,7 @@ func (a *App) fixSubtitleWithAISingle(inputFile, outputDir string) bool {
 			}
 		}
 
-		a.log("info", fmt.Sprintf("进度: %d / %d", end, len(units)))
+		a.logf("info", "进度: %d / %d", end, len(units))
 	}
 
 	final := make([]SubtitleEntry, 0, len(entries))
@@ -8001,16 +7992,16 @@ func (a *App) fixSubtitleWithAISingle(inputFile, outputDir string) bool {
 		final = append(final, entries[i])
 	}
 	if len(final) == 0 {
-		a.log("error", aiProviderLabel()+" 修复后字幕为空")
+		a.logf("error", "%s 修复后字幕为空", aiProviderLabel())
 		failOut()
 		return false
 	}
 	if cleaned, removed := cleanSubtitleCreditEntries(final); removed > 0 {
 		final = cleaned
-		a.log("info", fmt.Sprintf("移除无关条目 %d 条", removed))
+		a.logf("info", "移除无关条目 %d 条", removed)
 	}
 	if len(final) == 0 {
-		a.log("error", aiProviderLabel()+" 修复后字幕为空")
+		a.logf("error", "%s 修复后字幕为空", aiProviderLabel())
 		failOut()
 		return false
 	}
@@ -8025,12 +8016,12 @@ func (a *App) fixSubtitleWithAISingle(inputFile, outputDir string) bool {
 				toSRTTimestamp(e.Start, e.Format), toSRTTimestamp(e.End, e.Format), e.Text))
 		}
 		if err := os.WriteFile(outFile, []byte(sb.String()), 0644); err != nil {
-			a.log("error", "写入字幕文件失败: "+err.Error())
+			a.logf("error", "写入字幕文件失败: %s", err.Error())
 			failOut()
 			return false
 		}
 	}
-	a.log("ok", fmt.Sprintf("%s 修复 %s · %d 条", chatProviderUsed(), filepath.Base(outFile), len(final)))
+	a.logf("ok", "%s 修复 %s · %d 条", chatProviderUsed(), filepath.Base(outFile), len(final))
 	return true
 }
 
@@ -8052,7 +8043,7 @@ func (a *App) BatchConvertSubtitles(inputDir, targetFormat string) int {
 		sourceExts = map[string]bool{".srt": true, ".ass": true, ".ssa": true, ".sub": true, ".ttml": true}
 		outExt = ".vtt"
 	default:
-		a.log("error", "目标格式不支持: "+targetFormat)
+		a.logf("error", "目标格式不支持: %s", targetFormat)
 		return 0
 	}
 
@@ -8065,12 +8056,12 @@ func (a *App) BatchConvertSubtitles(inputDir, targetFormat string) int {
 	for _, f := range files {
 		stem := strings.TrimSuffix(f, filepath.Ext(f))
 		outFile := stem + outExt
-		a.log("info", "转换: "+filepath.Base(f))
+		a.logf("info", "转换: %s", filepath.Base(f))
 		cmd := exec.Command("ffmpeg", "-y", "-i", f, outFile)
 		hideWindow(cmd)
 		out, err := cmd.CombinedOutput()
 		if err != nil {
-			a.log("error", "失败: "+friendlyErrorMsg(decodeGBK(out), "", false))
+			a.logf("error", "失败: %s", friendlyErrorMsg(decodeGBK(out), "", false))
 		} else {
 			if outExt == ".srt" {
 				cleanSRTFile(outFile)
@@ -8078,7 +8069,7 @@ func (a *App) BatchConvertSubtitles(inputDir, targetFormat string) int {
 			count++
 		}
 	}
-	a.log("ok", fmt.Sprintf("批量转换完成: %d / %d 个文件", count, len(files)))
+	a.logf("ok", "批量转换完成: %d / %d 个文件", count, len(files))
 	return count
 }
 
@@ -8103,7 +8094,7 @@ func (a *App) TakeScreenshot(videoFile, outputDir, timestampStr string) bool {
 	ts := strings.NewReplacer(":", "-", ".", "-").Replace(timestampStr)
 	outFile := filepath.Join(outputDir, fmt.Sprintf("%s_%s.jpg", stem, ts))
 
-	a.log("info", fmt.Sprintf("截图: %s @ %s", filepath.Base(videoFile), timestampStr))
+	a.logf("info", "截图: %s @ %s", filepath.Base(videoFile), timestampStr)
 	cmd := exec.Command("ffmpeg", "-y", "-ss", timestampStr, "-i", videoFile,
 		"-frames:v", "1", "-q:v", "2", outFile)
 	hideWindow(cmd)
@@ -8117,10 +8108,10 @@ func (a *App) TakeScreenshot(videoFile, outputDir, timestampStr string) bool {
 		if len(errStr) > 300 {
 			errStr = errStr[len(errStr)-300:]
 		}
-		a.log("error", "截图失败: "+errStr)
+		a.logf("error", "截图失败: %s", errStr)
 		return false
 	}
-	a.log("ok", "截图 → "+filepath.Base(outFile))
+	a.logf("ok", "截图 → %s", filepath.Base(outFile))
 	return true
 }
 
@@ -8132,7 +8123,7 @@ type ChapterEntry struct {
 func (a *App) ReadTextFile(filePath string) []string {
 	data, err := os.ReadFile(filePath)
 	if err != nil {
-		a.log("error", "读取文件失败: "+err.Error())
+		a.logf("error", "读取文件失败: %s", err.Error())
 		return nil
 	}
 	content := strings.ReplaceAll(decodeTextFile(data), "\r\n", "\n")
@@ -8194,10 +8185,10 @@ func (a *App) writeShiftedChapterMeta(videoFile string, shiftSec float64) string
 
 	p := filepath.Join(os.TempDir(), fmt.Sprintf("muxer-chapters-%d.txt", time.Now().UnixNano()))
 	if err := os.WriteFile(p, []byte(sb.String()), 0644); err != nil {
-		a.log("warn", "章节偏移元数据写入失败，本次不保留章节: "+err.Error())
+		a.logf("warn", "章节偏移元数据写入失败，本次不保留章节: %s", err.Error())
 		return ""
 	}
-	a.log("info", fmt.Sprintf("章节后移 %d 个 · %.1fs", len(raw.Chapters), shiftSec))
+	a.logf("info", "章节后移 %d 个 · %.1fs", len(raw.Chapters), shiftSec)
 	return p
 }
 
@@ -8232,7 +8223,7 @@ func (a *App) ReadChapters(videoFile string) []ChapterEntry {
 			Start: secsToHMS(sec),
 		})
 	}
-	a.log("info", fmt.Sprintf("章节 %d 个", len(result)))
+	a.logf("info", "章节 %d 个", len(result))
 	return result
 }
 
@@ -8308,7 +8299,7 @@ func (a *App) WriteChapters(videoFile, outputDir string, chapters []ChapterEntry
 	}
 
 	if err := os.WriteFile(tmpMeta, []byte(sb.String()), 0644); err != nil {
-		a.log("error", "写入临时元数据失败: "+err.Error())
+		a.logf("error", "写入临时元数据失败: %s", err.Error())
 		return false
 	}
 
@@ -8316,7 +8307,7 @@ func (a *App) WriteChapters(videoFile, outputDir string, chapters []ChapterEntry
 	stem := strings.TrimSuffix(filepath.Base(videoFile), ext)
 	outFile := filepath.Join(outputDir, stem+".chapters"+ext)
 
-	a.log("info", fmt.Sprintf("写入 %d 个章节 → %s", len(chapters), filepath.Base(outFile)))
+	a.logf("info", "写入 %d 个章节 → %s", len(chapters), filepath.Base(outFile))
 	cmd := exec.Command("ffmpeg", "-y",
 		"-i", videoFile,
 		"-i", tmpMeta,
@@ -8334,10 +8325,10 @@ func (a *App) WriteChapters(videoFile, outputDir string, chapters []ChapterEntry
 		if len(errStr) > 400 {
 			errStr = errStr[len(errStr)-400:]
 		}
-		a.log("error", "写入失败: "+strings.TrimSpace(errStr))
+		a.logf("error", "写入失败: %s", strings.TrimSpace(errStr))
 		return false
 	}
-	a.log("ok", fmt.Sprintf("章节 %d 个 → %s", len(chapters), filepath.Base(outFile)))
+	a.logf("ok", "章节 %d 个 → %s", len(chapters), filepath.Base(outFile))
 	return true
 }
 
@@ -8793,7 +8784,7 @@ func (a *App) AutoSyncSubtitle(videoFile, subFile, outputDir string) bool {
 	stem = strings.TrimSuffix(stem, ".synced")
 	outFile := filepath.Join(outputDir, stem+".synced"+ext)
 
-	a.log("info", fmt.Sprintf("同步 %s + %s", filepath.Base(videoFile), filepath.Base(subFile)))
+	a.logf("info", "同步 %s + %s", filepath.Base(videoFile), filepath.Base(subFile))
 	a.log("info", "分析音频")
 
 	cmd := exec.Command(bin, videoFile, "-i", subFile, "-o", outFile)
@@ -8812,7 +8803,7 @@ func (a *App) AutoSyncSubtitle(videoFile, subFile, outputDir string) bool {
 			if len(errStr) > 500 {
 				errStr = errStr[len(errStr)-500:]
 			}
-			a.log("error", "同步失败: "+strings.TrimSpace(errStr))
+			a.logf("error", "同步失败: %s", strings.TrimSpace(errStr))
 			return false
 		}
 	} else {
@@ -8823,7 +8814,7 @@ func (a *App) AutoSyncSubtitle(videoFile, subFile, outputDir string) bool {
 			a.cmdLock.Lock()
 			a.cmd = nil
 			a.cmdLock.Unlock()
-			a.log("error", "启动 ffsubsync 失败: "+err.Error())
+			a.logf("error", "启动 ffsubsync 失败: %s", err.Error())
 			return false
 		}
 
@@ -8873,7 +8864,7 @@ func (a *App) AutoSyncSubtitle(videoFile, subFile, outputDir string) bool {
 			if syncLastLine != "" {
 				detail = syncLastLine
 			}
-			a.log("error", "同步失败: "+detail)
+			a.logf("error", "同步失败: %s", detail)
 			return false
 		}
 
@@ -8891,14 +8882,14 @@ func (a *App) AutoSyncSubtitle(videoFile, subFile, outputDir string) bool {
 			summary = append(summary, fmt.Sprintf("速率缩放 %s", syncScale))
 		}
 		if len(summary) > 0 {
-			a.log("info", "同步参数: "+strings.Join(summary, "，"))
+			a.logf("info", "同步参数: %s", strings.Join(summary, "，"))
 		}
 	}
 
 	if strings.ToLower(filepath.Ext(outFile)) == ".srt" {
 		cleanSRTFile(outFile)
 	}
-	a.log("ok", "同步 → "+filepath.Base(outFile))
+	a.logf("ok", "同步 → %s", filepath.Base(outFile))
 	return true
 }
 
@@ -8921,11 +8912,11 @@ func (a *App) MergeSubtitles(file1, file2, outputDir string, topFile int, output
 	entries1 := a.LoadSubtitle(file1)
 	entries2 := a.LoadSubtitle(file2)
 	if len(entries1) == 0 {
-		a.log("error", "字幕1 解析失败: "+filepath.Base(file1))
+		a.logf("error", "字幕1 解析失败: %s", filepath.Base(file1))
 		return false
 	}
 	if len(entries2) == 0 {
-		a.log("error", "字幕2 解析失败: "+filepath.Base(file2))
+		a.logf("error", "字幕2 解析失败: %s", filepath.Base(file2))
 		return false
 	}
 	if err := os.MkdirAll(outputDir, 0755); err != nil {
@@ -9056,10 +9047,10 @@ func (a *App) MergeSubtitles(file1, file2, outputDir string, topFile int, output
 
 	outFile := filepath.Join(outputDir, outStem+outExt)
 	if err := os.WriteFile(outFile, []byte(content), 0644); err != nil {
-		a.log("error", "写入失败: "+err.Error())
+		a.logf("error", "写入失败: %s", err.Error())
 		return false
 	}
-	a.log("ok", fmt.Sprintf("双语合并 %s · %d 条", filepath.Base(outFile), len(segments)))
+	a.logf("ok", "双语合并 %s · %d 条", filepath.Base(outFile), len(segments))
 	return true
 }
 
@@ -9086,7 +9077,7 @@ func (a *App) AnalyzeFilenames(inputDir string) *FilenameAnalysisResult {
 	}
 
 	if n := a.ensureVideoExtensions(inputDir); n > 0 {
-		a.log("info", fmt.Sprintf("补后缀 %d 个", n))
+		a.logf("info", "补后缀 %d 个", n)
 	}
 
 	videoFiles := findFiles(inputDir, videoExts)
@@ -9106,7 +9097,7 @@ func (a *App) AnalyzeFilenames(inputDir string) *FilenameAnalysisResult {
 		sNames[i] = filepath.Base(f)
 	}
 
-	a.log("info", fmt.Sprintf("%s 分析文件名 · %d 视频 / %d 字幕", aiProviderLabel(), len(vNames), len(sNames)))
+	a.logf("info", "%s 分析文件名 · %d 视频 / %d 字幕", aiProviderLabel(), len(vNames), len(sNames))
 
 	localPairs := matchFilePairs(videoFiles, subtitleFiles)
 	localPairMap := make(map[string]string)
@@ -9157,14 +9148,14 @@ func (a *App) analyzeFilenamesAI(systemPrompt, userContent string, vNames, sName
 
 	rawContent, err := chatContentCfg(apiKey, systemPrompt, userContent, 0.3, 4096, chatModelFast)
 	if err != nil {
-		a.log("error", aiProviderLabel()+" 调用失败: "+err.Error())
+		a.logf("error", "%s 调用失败: %s", aiProviderLabel(), err.Error())
 		return a.analyzeFilenamesLocal(vNames, sNames, localPairMap)
 	}
 	rawContent = strings.TrimSpace(rawContent)
 
 	var result FilenameAnalysisResult
 	if err := json.Unmarshal([]byte(rawContent), &result); err != nil {
-		a.log("warn", aiProviderLabel()+" 响应格式异常，使用本地方案")
+		a.logf("warn", "%s 响应格式异常，使用本地方案", aiProviderLabel())
 		return a.analyzeFilenamesLocal(vNames, sNames, localPairMap)
 	}
 
@@ -9191,7 +9182,7 @@ func (a *App) analyzeFilenamesAI(systemPrompt, userContent string, vNames, sName
 		)
 	}
 
-	a.log("ok", fmt.Sprintf("%s 分析 %d 对 · 问题 %v", chatProviderUsed(), len(result.Items), result.HasIssues))
+	a.logf("ok", "%s 分析 %d 对 · 问题 %v", chatProviderUsed(), len(result.Items), result.HasIssues)
 	return &result
 }
 
@@ -9297,7 +9288,7 @@ func (a *App) ApplyFilenameRenames(inputDir string, entries []RenameEntry) []Ren
 		}
 
 		res.OK = true
-		a.log("ok", fmt.Sprintf("重命名 %s → %s", e.OldName, e.NewName))
+		a.logf("ok", "重命名 %s → %s", e.OldName, e.NewName)
 		results = append(results, res)
 	}
 
@@ -9308,7 +9299,7 @@ func (a *App) ApplyFilenameRenames(inputDir string, entries []RenameEntry) []Ren
 		}
 	}
 	if okCount > 0 {
-		a.log("ok", fmt.Sprintf("批量重命名完成，成功 %d / %d 条", okCount, len(entries)))
+		a.logf("ok", "批量重命名完成，成功 %d / %d 条", okCount, len(entries))
 	}
 	return results
 }

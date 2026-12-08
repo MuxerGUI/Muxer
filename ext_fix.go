@@ -3,7 +3,6 @@ package main
 import (
 	"context"
 	"encoding/json"
-	"fmt"
 	"io/fs"
 	"os"
 	"os/exec"
@@ -157,7 +156,7 @@ func (a *App) ensureVideoExtensions(inputDir string) int {
 	if len(candidates) == 0 {
 		return 0
 	}
-	a.log("info", fmt.Sprintf("探测无后缀文件 %d 个", len(candidates)))
+	a.logf("info", "探测无后缀文件 %d 个", len(candidates))
 	fixed := 0
 	for _, src := range candidates {
 		if a.stopped.Load() {
@@ -167,22 +166,22 @@ func (a *App) ensureVideoExtensions(inputDir string) int {
 		probed, hasVideo, perr := probeVideoContainer(src)
 		decision := extFixDecide(probed, hasVideo, perr)
 		if decision.ext == "" {
-			a.log("warn", fmt.Sprintf("跳过 %s · %s", base, decision.reason))
+			a.logf("warn", "跳过 %s · %s", base, decision.reason)
 			continue
 		}
 		if decision.fallback {
-			a.log("warn", fmt.Sprintf("%s，按 MKV 处理: %s", decision.reason, base))
+			a.logf("warn", "%s，按 MKV 处理: %s", decision.reason, base)
 		}
 		dst := strings.TrimRight(src, ". ") + decision.ext
 		if _, err := os.Stat(dst); err == nil {
-			a.log("warn", "目标已存在，跳过: "+filepath.Base(dst))
+			a.logf("warn", "目标已存在，跳过: %s", filepath.Base(dst))
 			continue
 		}
 		if err := os.Rename(src, dst); err != nil {
-			a.log("error", "补后缀失败 "+base+": "+err.Error())
+			a.logf("error", "补后缀失败 %s: %s", base, err.Error())
 			continue
 		}
-		a.log("ok", fmt.Sprintf("补后缀 %s → %s", base, filepath.Base(dst)))
+		a.logf("ok", "补后缀 %s → %s", base, filepath.Base(dst))
 		fixed++
 	}
 	return fixed

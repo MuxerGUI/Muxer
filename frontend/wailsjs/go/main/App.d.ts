@@ -64,6 +64,8 @@ export function GetDiskUsage(arg1:string):Promise<main.DiskUsage>;
 
 export function GetFFmpegInfo():Promise<string>;
 
+export function GetLanguage():Promise<string>;
+
 export function GetQueue():Promise<Array<main.QueueTask>>;
 
 export function InstallUpdate(arg1:string):Promise<main.UpdateInstallResult>;
@@ -125,6 +127,8 @@ export function SelectSaveFile(arg1:string,arg2:string):Promise<string>;
 export function SelectSubtitleFile(arg1:string):Promise<string>;
 
 export function SelectVideoFile(arg1:string):Promise<string>;
+
+export function SetLanguage(arg1:string):Promise<void>;
 
 export function ShiftSubtitleFile(arg1:string,arg2:string,arg3:number):Promise<boolean>;
 

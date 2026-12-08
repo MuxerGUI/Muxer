@@ -164,7 +164,7 @@ func webSplitFilterEx(chain, inputLabel, srcLabel string, web *webSpec, extra st
 
 func (a *App) buildWebSpec(outputDir, baseName string, info *videoInfo, bitrateKbps int, codec string) *webSpec {
 	if err := os.MkdirAll(outputDir, 0755); err != nil {
-		a.log("warn", "在线版目录创建失败: "+err.Error())
+		a.logf("warn", "在线版目录创建失败: %s", err.Error())
 		return nil
 	}
 
@@ -185,9 +185,7 @@ func (a *App) buildWebSpec(outputDir, baseName string, info *videoInfo, bitrateK
 		res = fmt.Sprintf("%dx%d", w, h)
 	}
 
-	a.log("info", fmt.Sprintf("在线版 %s · %s · %d kbps · 预估 %s",
-		res, strings.ToUpper(web.Codec), web.BitrateKbps,
-		friendlyFileSize(int64(float64(web.BitrateKbps+128)*info.Duration*1000/8))))
+	a.logf("info", "在线版 %s · %s · %d kbps · 预估 %s", res, strings.ToUpper(web.Codec), web.BitrateKbps, friendlyFileSize(int64(float64(web.BitrateKbps+128)*info.Duration*1000/8)))
 	return web
 }
 
@@ -265,7 +263,7 @@ func (a *App) avoidWebNameCollision(outputPath string) string {
 	if _, err := os.Stat(webPathForMaster(outputPath)); err != nil {
 		return outputPath
 	}
-	a.log("warn", "在线版已存在，改名: "+filepath.Base(webPathForMaster(outputPath)))
+	a.logf("warn", "在线版已存在，改名: %s", filepath.Base(webPathForMaster(outputPath)))
 	ext := filepath.Ext(outputPath)
 	stem := strings.TrimSuffix(outputPath, ext)
 	for i := 2; i < 100; i++ {
@@ -276,7 +274,7 @@ func (a *App) avoidWebNameCollision(outputPath string) string {
 		if _, err := os.Stat(webPathForMaster(cand)); err == nil {
 			continue
 		}
-		a.log("info", "本次输出: "+filepath.Base(cand))
+		a.logf("info", "本次输出: %s", filepath.Base(cand))
 		return cand
 	}
 	return fmt.Sprintf("%s.%d%s", stem, time.Now().Unix(), ext)
@@ -366,14 +364,13 @@ func (a *App) finalizeWebOutput(wantWeb bool, webPath string, duration float64) 
 	}
 	if webOutputUsable(webPath, duration) {
 		if st, err := os.Stat(webPath); err == nil {
-			a.log("ok", fmt.Sprintf("在线版 %s · %s",
-				filepath.Base(webPath), friendlyFileSize(st.Size())))
+			a.logf("ok", "在线版 %s · %s", filepath.Base(webPath), friendlyFileSize(st.Size()))
 		}
 		return
 	}
 	if webPath != "" {
 		if st, err := os.Stat(webPath); err == nil && st.Size() > 0 {
-			a.log("warn", "在线版异常，保留: "+filepath.Base(webPath))
+			a.logf("warn", "在线版异常，保留: %s", filepath.Base(webPath))
 		} else {
 			os.Remove(webPath)
 		}

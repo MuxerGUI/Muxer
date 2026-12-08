@@ -106,13 +106,13 @@ func (a *App) logHDRPlan(p hdrPlan, forcedReason string) {
 	}
 	switch {
 	case p.forcedSDR && forcedReason != "":
-		a.log("info", p.label()+" → SDR（"+forcedReason+"）")
+		a.logf("info", "%s → SDR（%s）", p.label(), forcedReason)
 	case p.toSDR:
-		a.log("info", p.label()+" → SDR")
+		a.logf("info", "%s → SDR", p.label())
 	case p.reshape:
-		a.log("info", p.label()+" → HDR10")
+		a.logf("info", "%s → HDR10", p.label())
 	default:
-		a.log("info", p.label()+" → HDR 透传")
+		a.logf("info", "%s → HDR 透传", p.label())
 	}
 	if p.noReshape {
 		a.log("warn", "杜比视界 Profile 5：libplacebo 不可用，色彩无法还原")

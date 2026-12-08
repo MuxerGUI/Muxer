@@ -183,7 +183,7 @@ func (a *App) dedupWMLayer(outDur float64, frameH int) string {
 	if len(parts) == 0 {
 		return ""
 	}
-	a.log("info", fmt.Sprintf("中段水印 %d 次 · 打字机 %.1fs", appearances, typeDur))
+	a.logf("info", "中段水印 %d 次 · 打字机 %.1fs", appearances, typeDur)
 	return strings.Join(parts, ",")
 }
 
@@ -386,7 +386,7 @@ func (a *App) buildDedupCmd(videoFile, outputPath, filterComplex, title string, 
 }
 
 func (a *App) processDedupOne(videoFile string, opts DedupOptions) bool {
-	a.log("info", "视频: "+filepath.Base(videoFile))
+	a.logf("info", "视频: %s", filepath.Base(videoFile))
 
 	info, err := getVideoInfo(videoFile)
 	if err != nil || info == nil {
@@ -418,7 +418,7 @@ func (a *App) processDedupOne(videoFile string, opts DedupOptions) bool {
 	os.MkdirAll(subDirPath, 0755)
 	outputPath := filepath.Join(subDirPath, subDir+outExt)
 
-	a.log("info", "输出: "+filepath.Base(outputPath))
+	a.logf("info", "输出: %s", filepath.Base(outputPath))
 
 	hasAudio := len(info.AudioCodecs) > 0
 	var asrText string
@@ -432,20 +432,15 @@ func (a *App) processDedupOne(videoFile string, opts DedupOptions) bool {
 
 	vertical := info.Height > info.Width && info.Width > 0
 	if vertical {
-		a.log("info", fmt.Sprintf("竖屏视频 %dx%d → 模糊填充转 1920x1080", info.Width, info.Height))
+		a.logf("info", "竖屏视频 %dx%d → 模糊填充转 1920x1080", info.Width, info.Height)
 	}
 
 	params := newDedupParams()
 	filterComplex, outDur := a.buildDedupPipeline(params, info, vertical, hasAudio)
 
 	keepSource := false
-	a.log("info", fmt.Sprintf("参数: pitch=%.3f 边裁=%dpx 缩放=%.3f 取景=%.2f,%.2f 亮=%+.3f 饱=%.3f 比=%.3f 头裁=%.2fs 淡=%.2fs 噪=%d GOP=%d EQ=%dHz/%+.2fdB",
-		params.AudioPitch, params.EdgeCrop, params.Zoom,
-		params.CropOffsetX, params.CropOffsetY,
-		params.Brightness, params.Saturation, params.Contrast,
-		params.HeadTrimSec, params.FadeSec,
-		params.NoiseStrength, params.GOP, params.EQFreq, params.EQGain))
-	a.log("info", fmt.Sprintf("源时长 %.2fs → 输出 %.2fs", info.Duration, outDur))
+	a.logf("info", "参数: pitch=%.3f 边裁=%dpx 缩放=%.3f 取景=%.2f,%.2f 亮=%+.3f 饱=%.3f 比=%.3f 头裁=%.2fs 淡=%.2fs 噪=%d GOP=%d EQ=%dHz/%+.2fdB", params.AudioPitch, params.EdgeCrop, params.Zoom, params.CropOffsetX, params.CropOffsetY, params.Brightness, params.Saturation, params.Contrast, params.HeadTrimSec, params.FadeSec, params.NoiseStrength, params.GOP, params.EQFreq, params.EQGain)
+	a.logf("info", "源时长 %.2fs → 输出 %.2fs", info.Duration, outDur)
 
 	if !hasAudio {
 		a.log("warn", "源视频无音频流，跳过音频处理")
@@ -480,8 +475,8 @@ func (a *App) processDedupOne(videoFile string, opts DedupOptions) bool {
 			a.emitHistory(filepath.Base(videoFile), "去重/MP4", friendlyDuration(elapsed), false)
 			return false
 		}
-		if ok2, reason := isAcceptableTailExit(outputPath, outDur, errMsg); ok2 {
-			a.log("warn", "FFmpeg 收尾异常，输出有效: "+reason)
+		if ok2, reason := a.isAcceptableTailExit(outputPath, outDur, errMsg); ok2 {
+			a.logf("warn", "FFmpeg 收尾异常，输出有效: %s", reason)
 			if fixed, ok := a.repairUnfinalizedOutput(outputPath); ok {
 				outputPath = fixed
 				a.log("info", "重封装修复成品索引")
@@ -492,13 +487,13 @@ func (a *App) processDedupOne(videoFile string, opts DedupOptions) bool {
 		} else {
 			logPath := strings.TrimSuffix(outputPath, filepath.Ext(outputPath)) + ".error.log"
 			a.writeFFmpegLog(logPath, fullCmdLine, errMsg, err.Error(), elapsed, true)
-			a.log("error", fmt.Sprintf("失败 (%s)\n%s", friendlyDuration(elapsed), friendlyErrorMsg(errMsg, "nvenc", true)))
+			a.logf("error", "失败 (%s)\n%s", friendlyDuration(elapsed), friendlyErrorMsg(errMsg, "nvenc", true))
 			a.emitHistory(filepath.Base(videoFile), "去重/MP4", friendlyDuration(elapsed), false)
 			return false
 		}
 	}
 
-	a.log("ok", "去重完成 "+friendlyDuration(elapsed))
+	a.logf("ok", "去重完成 %s", friendlyDuration(elapsed))
 	a.emitHistory(filepath.Base(videoFile), "去重/MP4", friendlyDuration(elapsed), true)
 
 	if !a.stopped.Load() {
@@ -506,16 +501,16 @@ func (a *App) processDedupOne(videoFile string, opts DedupOptions) bool {
 	}
 
 	if keepSource {
-		a.log("warn", "输出未正常收尾，保留源文件: "+filepath.Base(videoFile))
+		a.logf("warn", "输出未正常收尾，保留源文件: %s", filepath.Base(videoFile))
 	} else if pathWithinDir(filepath.Dir(videoFile), opts.OutputDir) {
-		a.log("info", "保留源文件 "+filepath.Base(videoFile))
+		a.logf("info", "保留源文件 %s", filepath.Base(videoFile))
 	} else if st, serr := os.Stat(outputPath); serr != nil || st.Size() < 1<<20 {
-		a.log("warn", "输出校验异常，保留源文件: "+filepath.Base(videoFile))
+		a.logf("warn", "输出校验异常，保留源文件: %s", filepath.Base(videoFile))
 	} else {
 		if err := os.Remove(videoFile); err != nil {
-			a.log("warn", "删除源文件失败: "+err.Error())
+			a.logf("warn", "删除源文件失败: %s", err.Error())
 		} else {
-			a.log("info", "删除源文件 "+filepath.Base(videoFile))
+			a.logf("info", "删除源文件 %s", filepath.Base(videoFile))
 		}
 	}
 	return true
@@ -536,7 +531,7 @@ func (a *App) dedupASRText(videoFile string, maxDurSec int) string {
 	cmd := exec.Command(ffArgs[0], ffArgs[1:]...)
 	hideWindow(cmd)
 	if out, err := cmd.CombinedOutput(); err != nil {
-		a.log("warn", "ASR 提取音频失败: "+strings.TrimSpace(string(out)))
+		a.logf("warn", "ASR 提取音频失败: %s", strings.TrimSpace(string(out)))
 		return ""
 	}
 	audioInfo, err := os.Stat(tempAudio)
@@ -552,12 +547,12 @@ func (a *App) dedupASRText(videoFile string, maxDurSec int) string {
 	}
 	objectKey := fmt.Sprintf("temp/%d_%s.mp3", time.Now().UnixNano(), safeKey)
 	if err := ossUploadFile(tempAudio, objectKey); err != nil {
-		a.log("warn", "ASR 上传 OSS 失败: "+err.Error())
+		a.logf("warn", "ASR 上传 OSS 失败: %s", err.Error())
 		return ""
 	}
 	defer func() {
 		if derr := ossDeleteObject(objectKey); derr != nil {
-			a.log("warn", fmt.Sprintf("OSS 临时音频清理失败 %s: %v", objectKey, derr))
+			a.logf("warn", "OSS 临时音频清理失败 %s: %v", objectKey, derr)
 		}
 	}()
 
@@ -574,7 +569,7 @@ func (a *App) dedupASRText(videoFile string, maxDurSec int) string {
 		case errors.Is(err, errASRNoSpeech):
 			a.log("warn", "未检测到语音，发布信息仅按标题生成")
 		default:
-			a.log("warn", "ASR "+err.Error())
+			a.logf("warn", "ASR %s", err.Error())
 		}
 		return ""
 	}
@@ -614,7 +609,7 @@ func (a *App) dedupASRText(videoFile string, maxDurSec int) string {
 		if len(r) > 2000 {
 			text = string(r[:2000])
 		}
-		a.log("info", fmt.Sprintf("ASR %d 字", len([]rune(text))))
+		a.logf("info", "ASR %d 字", len([]rune(text)))
 	}
 	return text
 }
@@ -656,7 +651,7 @@ func (a *App) dedupGenerateYouTubeTxt(title, asrText, outputPath string) {
 		a.log("warn", "未配置 AI Key，跳过发布信息")
 		return
 	}
-	a.log("info", aiProviderLabel()+" 生成发布信息")
+	a.logf("info", "%s 生成发布信息", aiProviderLabel())
 	var result []string
 	for attempt := 1; attempt <= 3; attempt++ {
 		if a.stopped.Load() {
@@ -668,7 +663,7 @@ func (a *App) dedupGenerateYouTubeTxt(title, asrText, outputPath string) {
 			break
 		}
 		if attempt < 3 {
-			a.log("warn", fmt.Sprintf("%s 生成失败第 %d 次，2s 后重试", aiProviderLabel(), attempt))
+			a.logf("warn", "%s 生成失败第 %d 次，2s 后重试", aiProviderLabel(), attempt)
 			time.Sleep(2 * time.Second)
 		} else {
 			a.log("warn", "生成失败，写入原标题")
@@ -683,10 +678,10 @@ func (a *App) dedupGenerateYouTubeTxt(title, asrText, outputPath string) {
 
 	content := ytTitle + "\n" + ytDesc + "\n"
 	if err := os.WriteFile(txtPath, []byte(content), 0644); err != nil {
-		a.log("warn", "写入 TXT 失败: "+err.Error())
+		a.logf("warn", "写入 TXT 失败: %s", err.Error())
 		return
 	}
-	a.log("ok", chatProviderUsed()+" 发布信息 → "+filepath.Base(txtPath))
+	a.logf("ok", "%s 发布信息 → %s", chatProviderUsed(), filepath.Base(txtPath))
 }
 
 func (a *App) ProcessDedup(opts DedupOptions) bool {
@@ -706,7 +701,7 @@ func (a *App) ProcessDedup(opts DedupOptions) bool {
 		return false
 	}
 	if err := os.MkdirAll(opts.OutputDir, 0755); err != nil {
-		a.log("error", "创建输出目录失败: "+err.Error())
+		a.logf("error", "创建输出目录失败: %s", err.Error())
 		return false
 	}
 
@@ -715,7 +710,7 @@ func (a *App) ProcessDedup(opts DedupOptions) bool {
 		a.log("error", "未找到视频文件")
 		return false
 	}
-	a.log("info", fmt.Sprintf("去重 %d 个视频 · NVENC h264", len(videos)))
+	a.logf("info", "去重 %d 个视频 · NVENC h264", len(videos))
 	a.PlaySoundStartProcess()
 
 	var ok atomic.Int32
@@ -725,7 +720,7 @@ func (a *App) ProcessDedup(opts DedupOptions) bool {
 			break
 		}
 		if len(videos) > 1 {
-			a.log("info", fmt.Sprintf("── [%d/%d] %s", i+1, len(videos), filepath.Base(v)))
+			a.logf("info", "── [%d/%d] %s", i+1, len(videos), filepath.Base(v))
 		}
 		if a.processDedupOne(v, opts) {
 			ok.Add(1)
@@ -737,7 +732,7 @@ func (a *App) ProcessDedup(opts DedupOptions) bool {
 		return successCnt > 0
 	}
 
-	msg := fmt.Sprintf("完成 %d/%d", successCnt, len(videos))
+	msg := a.trf("完成 %d/%d", successCnt, len(videos))
 	if successCnt == len(videos) {
 		a.log("ok", msg)
 	} else {

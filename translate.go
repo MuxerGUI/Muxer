@@ -354,7 +354,7 @@ func (a *App) TranslateSubtitle(inputFile, outputDir string, cfg TranslateSubtit
 
 	entries, removedCredits := cleanSubtitleCreditEntries(entries)
 	if removedCredits > 0 {
-		a.log("info", fmt.Sprintf("移除无关条目 %d 条", removedCredits))
+		a.logf("info", "移除无关条目 %d 条", removedCredits)
 	}
 	if len(entries) == 0 {
 		a.log("error", "清理后字幕为空")
@@ -365,7 +365,7 @@ func (a *App) TranslateSubtitle(inputFile, outputDir string, cfg TranslateSubtit
 	cleanTexts := make([]string, len(entries))
 	fixUnits := planSubtitleFix(entries)
 	shape := summarizeFixUnits(fixUnits)
-	a.log("info", fmt.Sprintf("字幕语言 %s · %d 条", shape, len(entries)))
+	a.logf("info", "字幕语言 %s · %d 条", shape, len(entries))
 	if alreadyStackedBilingual(fixUnits) && cfg.Mode == "bilingual" {
 		a.log("info", "中外叠显，仅译目标侧")
 	}
@@ -377,7 +377,7 @@ func (a *App) TranslateSubtitle(inputFile, outputDir string, cfg TranslateSubtit
 		}
 	}
 
-	a.log("info", fmt.Sprintf("翻译 %d 条 · %s → %s", len(entries), translateProviderLabel(cfg.Provider), cfg.TargetLang))
+	a.logf("info", "翻译 %d 条 · %s → %s", len(entries), translateProviderLabel(cfg.Provider), cfg.TargetLang)
 
 	ext := filepath.Ext(inputFile)
 	stem := strings.TrimSuffix(filepath.Base(inputFile), ext)
@@ -398,7 +398,7 @@ func (a *App) TranslateSubtitle(inputFile, outputDir string, cfg TranslateSubtit
 		var ferr error
 		srtFile, ferr = os.Create(outFile)
 		if ferr != nil {
-			a.log("error", "创建输出文件失败: "+ferr.Error())
+			a.logf("error", "创建输出文件失败: %s", ferr.Error())
 			return false
 		}
 		defer func() {
@@ -458,7 +458,7 @@ func (a *App) TranslateSubtitle(inputFile, outputDir string, cfg TranslateSubtit
 		}
 		if depth >= maxSplitDepth || len(texts) <= 5 {
 			if depth == 0 {
-				a.log("warn", fmt.Sprintf("翻译失败 %d 条，逐条重试", len(texts)))
+				a.logf("warn", "翻译失败 %d 条，逐条重试", len(texts))
 			}
 			fallback := make([]string, len(texts))
 			kept := 0
@@ -478,13 +478,13 @@ func (a *App) TranslateSubtitle(inputFile, outputDir string, cfg TranslateSubtit
 				}
 			}
 			if kept > 0 {
-				a.log("warn", fmt.Sprintf("保留原文 %d 条", kept))
+				a.logf("warn", "保留原文 %d 条", kept)
 			}
 			return fallback, nil
 		}
 		mid := len(texts) / 2
 		if depth == 0 {
-			a.log("warn", fmt.Sprintf("翻译失败 %d 条，拆分重试", len(texts)))
+			a.logf("warn", "翻译失败 %d 条，拆分重试", len(texts))
 		}
 		left, errL := translateWithSplit(texts[:mid], depth+1)
 		if errL != nil {
@@ -535,7 +535,7 @@ func (a *App) TranslateSubtitle(inputFile, outputDir string, cfg TranslateSubtit
 				outcomes[i].results, outcomes[i].err = translateWithSplit(cleanTexts[r.start:r.end], 0)
 			}(i, r)
 		}
-		a.log("info", fmt.Sprintf("并发翻译 %d 批 / 并发 %d", len(batches), translateBatchConcurrency))
+		a.logf("info", "并发翻译 %d 批 / 并发 %d", len(batches), translateBatchConcurrency)
 		fetchBatch = func(bi int) ([]string, error) {
 			<-dones[bi]
 			return outcomes[bi].results, outcomes[bi].err
@@ -557,11 +557,11 @@ func (a *App) TranslateSubtitle(inputFile, outputDir string, cfg TranslateSubtit
 		if err != nil {
 			switch {
 			case isCancelled(err):
-				a.log("warn", fmt.Sprintf("翻译已取消 %d / %d", start, len(entries)))
+				a.logf("warn", "翻译已取消 %d / %d", start, len(entries))
 			case isFatalErr(err):
 				a.log("error", err.Error())
 			default:
-				a.log("error", fmt.Sprintf("翻译失败 %d-%d: %s", start+1, end, err.Error()))
+				a.logf("error", "翻译失败 %d-%d: %s", start+1, end, err.Error())
 			}
 			if isFatalErr(err) && !isASS && srtFile != nil {
 				srtFile.Close()
@@ -581,16 +581,16 @@ func (a *App) TranslateSubtitle(inputFile, outputDir string, cfg TranslateSubtit
 			switch {
 			case se != nil:
 				results[ri] = batch[ri]
-				a.log("warn", fmt.Sprintf("补译失败 %d，保留原文", start+ri+1))
+				a.logf("warn", "补译失败 %d，保留原文", start+ri+1)
 			case len(sr) == 0:
 				results[ri] = batch[ri]
-				a.log("warn", fmt.Sprintf("补译失败 %d，保留原文", start+ri+1))
+				a.logf("warn", "补译失败 %d，保留原文", start+ri+1)
 			case strings.TrimSpace(sr[0]) != "":
 				results[ri] = sr[0]
-				a.log("info", fmt.Sprintf("补译 %d", start+ri+1))
+				a.logf("info", "补译 %d", start+ri+1)
 			default:
 				results[ri] = ""
-				a.log("info", fmt.Sprintf("移除无关条目 %d", start+ri+1))
+				a.logf("info", "移除无关条目 %d", start+ri+1)
 			}
 		}
 		copy(translated[start:end], results)
@@ -604,7 +604,7 @@ func (a *App) TranslateSubtitle(inputFile, outputDir string, cfg TranslateSubtit
 			prevCtxDst = append([]string{}, results[ctxStart:]...)
 		}
 
-		a.log("info", fmt.Sprintf("进度 %d / %d", end, len(entries)))
+		a.logf("info", "进度 %d / %d", end, len(entries))
 
 		if !isASS {
 			for i, res := range results {
@@ -615,7 +615,7 @@ func (a *App) TranslateSubtitle(inputFile, outputDir string, cfg TranslateSubtit
 					continue
 				}
 				if _, werr := fmt.Fprintf(srtFile, "%d\n%s --> %s\n%s\n\n", globalIdx, e.Start, e.End, text); werr != nil {
-					a.log("error", "写入字幕文件失败: "+werr.Error())
+					a.logf("error", "写入字幕文件失败: %s", werr.Error())
 					srtFile.Close()
 					os.Remove(outFile)
 					return false
@@ -644,6 +644,6 @@ func (a *App) TranslateSubtitle(inputFile, outputDir string, cfg TranslateSubtit
 		}
 	}
 
-	a.log("ok", fmt.Sprintf("%s 翻译 → %s", translateProviderLabel(cfg.Provider), filepath.Base(outFile)))
+	a.logf("ok", "%s 翻译 → %s", translateProviderLabel(cfg.Provider), filepath.Base(outFile))
 	return true
 }

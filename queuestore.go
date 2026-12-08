@@ -26,7 +26,7 @@ var queueStoreWarnOnce sync.Once
 
 func (a *App) warnQueueStore(err error) {
 	queueStoreWarnOnce.Do(func() {
-		a.log("warn", fmt.Sprintf("队列落盘失败 %s: %v", queueStorePath(), err))
+		a.logf("warn", "队列落盘失败 %s: %v", queueStorePath(), err)
 	})
 }
 
@@ -88,12 +88,12 @@ func (a *App) loadQueueSnapshot() string {
 	a.queue = tasks
 	a.queueMu.Unlock()
 
-	msg := fmt.Sprintf("已从上次会话恢复队列：%d 个任务（待执行 %d", len(tasks), pending)
+	msg := a.trf("已从上次会话恢复队列：%d 个任务（待执行 %d", len(tasks), pending)
 	if interrupted > 0 {
-		msg += fmt.Sprintf("，异常中断 %d", interrupted)
+		msg += a.trf("，异常中断 %d", interrupted)
 	}
 	if other > 0 {
-		msg += fmt.Sprintf("，其余 %d", other)
+		msg += a.trf("，其余 %d", other)
 	}
-	return msg + "）"
+	return msg + a.tr("）")
 }

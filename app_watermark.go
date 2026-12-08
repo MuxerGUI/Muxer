@@ -240,7 +240,7 @@ func (a *App) buildWatermarkFilter(duration float64, srcHeight int) string {
 		t = ed + gap
 	}
 
-	a.log("info", fmt.Sprintf("水印 %d 角落 / %d 中央", cornerCnt, centerCnt))
+	a.logf("info", "水印 %d 角落 / %d 中央", cornerCnt, centerCnt)
 	return strings.Join(parts, ",")
 }
 
@@ -638,7 +638,7 @@ func (a *App) extractPreviewShots(videoFile, outDir, baseName string) {
 	}
 	shotDir := filepath.Join(outDir, "screenshots")
 	if err := os.MkdirAll(shotDir, 0755); err != nil {
-		a.log("warn", "创建截图目录失败: "+err.Error())
+		a.logf("warn", "创建截图目录失败: %s", err.Error())
 		return
 	}
 	var shotPaths []string
@@ -651,14 +651,14 @@ func (a *App) extractPreviewShots(videoFile, outDir, baseName string) {
 			"-i", videoFile, "-vf", vf, "-frames:v", "1", "-q:v", "2", shotPath)
 		hideWindow(cmd)
 		if err := cmd.Run(); err != nil {
-			a.log("warn", fmt.Sprintf("截图 %d/%d 失败: %s", i, wmShotCount, err.Error()))
+			a.logf("warn", "截图 %d/%d 失败: %s", i, wmShotCount, err.Error())
 			continue
 		}
 		shotPaths = append(shotPaths, shotPath)
 		shotTitle := fmt.Sprintf("%s 截图%d", baseName, i)
 		wmWriteJPEGBranding(shotPath, shotTitle)
 	}
-	a.log("ok", fmt.Sprintf("预览 %d 张", len(shotPaths)))
+	a.logf("ok", "预览 %d 张", len(shotPaths))
 
 	if len(shotPaths) == wmShotCount {
 		gridPath := filepath.Join(outDir, baseName+".封面.jpg")
@@ -796,7 +796,7 @@ func (a *App) buildPreviewGrid(shotPaths []string, gridPath, baseName string, ci
 	cmd := exec.Command(args[0], args[1:]...)
 	hideWindow(cmd)
 	if err := cmd.Run(); err != nil {
-		a.log("warn", "拼图预览生成失败: "+err.Error())
+		a.logf("warn", "拼图预览生成失败: %s", err.Error())
 		return
 	}
 	wmWriteJPEGBranding(gridPath, baseName)
@@ -853,7 +853,7 @@ func (a *App) buildPureGrid(shotPaths []string, gridPath, baseName string) {
 	cmd := exec.Command(args[0], args[1:]...)
 	hideWindow(cmd)
 	if err := cmd.Run(); err != nil {
-		a.log("warn", "精品封面生成失败: "+err.Error())
+		a.logf("warn", "精品封面生成失败: %s", err.Error())
 		return
 	}
 	wmWriteJPEGBranding(gridPath, baseName)
@@ -861,7 +861,7 @@ func (a *App) buildPureGrid(shotPaths []string, gridPath, baseName string) {
 }
 
 func (a *App) processWatermarkOne(videoFile string, opts WatermarkOptions) bool {
-	a.log("info", "视频: "+filepath.Base(videoFile))
+	a.logf("info", "视频: %s", filepath.Base(videoFile))
 
 	info, err := getVideoInfo(videoFile)
 	if err != nil || info == nil {
@@ -907,12 +907,12 @@ func (a *App) processWatermarkOne(videoFile string, opts WatermarkOptions) bool 
 	}
 	subDir := filepath.Join(opts.OutputDir, cleaned)
 	if err := os.MkdirAll(subDir, 0755); err != nil {
-		a.log("error", "创建输出子目录失败: "+err.Error())
+		a.logf("error", "创建输出子目录失败: %s", err.Error())
 		return false
 	}
 
 	outputPath := filepath.Join(subDir, cleaned+outExt)
-	a.log("info", "输出: "+filepath.Base(outputPath))
+	a.logf("info", "输出: %s", filepath.Base(outputPath))
 
 	var web *webSpec
 	if opts.WebVersion {
@@ -1009,8 +1009,8 @@ func (a *App) processWatermarkOne(videoFile string, opts WatermarkOptions) bool 
 			a.emitHistory(filepath.Base(videoFile), "水印/"+strings.ToUpper(strings.TrimPrefix(outExt, ".")), friendlyDuration(elapsed), false)
 			return false
 		}
-		if ok2, reason := isAcceptableTailExit(outputPath, info.Duration, errMsg); ok2 {
-			a.log("warn", "收尾非 0，输出完整: "+reason)
+		if ok2, reason := a.isAcceptableTailExit(outputPath, info.Duration, errMsg); ok2 {
+			a.logf("warn", "收尾非 0，输出完整: %s", reason)
 			if fixed, ok := a.repairUnfinalizedOutput(outputPath); ok {
 				outputPath = fixed
 				a.log("info", "重封装修复索引")
@@ -1021,7 +1021,7 @@ func (a *App) processWatermarkOne(videoFile string, opts WatermarkOptions) bool 
 		} else {
 			logPath := strings.TrimSuffix(outputPath, filepath.Ext(outputPath)) + ".error.log"
 			a.writeFFmpegLog(logPath, fullCmdLine, errMsg, err.Error(), elapsed, true)
-			a.log("error", fmt.Sprintf("失败 %s\n%s", friendlyDuration(elapsed), friendlyErrorMsg(errMsg, "nvenc", true)))
+			a.logf("error", "失败 %s\n%s", friendlyDuration(elapsed), friendlyErrorMsg(errMsg, "nvenc", true))
 			a.emitHistory(filepath.Base(videoFile), "水印/"+strings.ToUpper(strings.TrimPrefix(outExt, ".")), friendlyDuration(elapsed), false)
 			cleanupOutputs()
 			return false
@@ -1033,11 +1033,10 @@ func (a *App) processWatermarkOne(videoFile string, opts WatermarkOptions) bool 
 		webPath = ""
 	}
 
-	a.log("ok", "成功 "+friendlyDuration(elapsed))
+	a.logf("ok", "成功 %s", friendlyDuration(elapsed))
 	if webPath != "" {
 		if st, serr := os.Stat(webPath); serr == nil {
-			a.log("ok", fmt.Sprintf("在线版 %s · %s",
-				filepath.Base(webPath), friendlyFileSize(st.Size())))
+			a.logf("ok", "在线版 %s · %s", filepath.Base(webPath), friendlyFileSize(st.Size()))
 		}
 	}
 
@@ -1061,20 +1060,20 @@ func (a *App) processWatermarkOne(videoFile string, opts WatermarkOptions) bool 
 	}
 
 	if keepSource {
-		a.log("warn", "成品未收尾，保留源文件: "+filepath.Base(videoFile))
+		a.logf("warn", "成品未收尾，保留源文件: %s", filepath.Base(videoFile))
 	} else if pathWithinDir(filepath.Dir(videoFile), opts.OutputDir) || sameDir(filepath.Dir(videoFile), subDir) {
-		a.log("info", "源文件在输出目录内，保留: "+filepath.Base(videoFile))
+		a.logf("info", "源文件在输出目录内，保留: %s", filepath.Base(videoFile))
 	} else if st, serr := os.Stat(outputPath); serr != nil || st.Size() < 1<<20 {
-		a.log("warn", "输出校验异常，保留源文件: "+filepath.Base(videoFile))
+		a.logf("warn", "输出校验异常，保留源文件: %s", filepath.Base(videoFile))
 	} else if opts.WebVersion && !webOutputUsable(webPath, info.Duration) {
-		a.log("warn", "在线版异常，保留源文件: "+filepath.Base(videoFile))
+		a.logf("warn", "在线版异常，保留源文件: %s", filepath.Base(videoFile))
 	} else if colorWhy != "" {
-		a.log("warn", colorWhy+"，保留源文件: "+filepath.Base(videoFile))
+		a.logf("warn", "%s，保留源文件: %s", colorWhy, filepath.Base(videoFile))
 	} else {
 		if err := os.Remove(videoFile); err != nil {
-			a.log("warn", "删除源文件失败: "+err.Error())
+			a.logf("warn", "删除源文件失败: %s", err.Error())
 		} else {
-			a.log("info", "删除源文件 "+filepath.Base(videoFile))
+			a.logf("info", "删除源文件 %s", filepath.Base(videoFile))
 		}
 	}
 	return true
@@ -1101,14 +1100,14 @@ func (a *App) ProcessWatermark(opts WatermarkOptions) bool {
 		opts.WebCodec = "h264"
 	}
 	if err := os.MkdirAll(opts.OutputDir, 0755); err != nil {
-		a.log("error", "创建输出目录失败: "+err.Error())
+		a.logf("error", "创建输出目录失败: %s", err.Error())
 		return false
 	}
 
 	videos := findFilesRecursive(opts.InputDir, videoExts)
 	if kept, n := dropWebRenditions(videos); n > 0 {
 		videos = kept
-		a.log("warn", fmt.Sprintf("跳过 %d 个在线版", n))
+		a.logf("warn", "跳过 %d 个在线版", n)
 	}
 	if len(videos) == 0 {
 		a.log("error", "未找到视频文件")
@@ -1118,7 +1117,7 @@ func (a *App) ProcessWatermark(opts WatermarkOptions) bool {
 	if opts.WebVersion {
 		mode = "h264 + 在线版"
 	}
-	a.log("info", fmt.Sprintf("共 %d 个 · %s", len(videos), mode))
+	a.logf("info", "共 %d 个 · %s", len(videos), mode)
 	a.PlaySoundStartProcess()
 
 	var ok atomic.Int32
@@ -1128,7 +1127,7 @@ func (a *App) ProcessWatermark(opts WatermarkOptions) bool {
 			break
 		}
 		if len(videos) > 1 {
-			a.log("info", fmt.Sprintf("── [%d/%d] %s", i+1, len(videos), filepath.Base(v)))
+			a.logf("info", "── [%d/%d] %s", i+1, len(videos), filepath.Base(v))
 		}
 		if a.processWatermarkOne(v, opts) {
 			ok.Add(1)
@@ -1140,7 +1139,7 @@ func (a *App) ProcessWatermark(opts WatermarkOptions) bool {
 		return successCnt > 0
 	}
 
-	msg := fmt.Sprintf("完成 %d/%d", successCnt, len(videos))
+	msg := a.trf("完成 %d/%d", successCnt, len(videos))
 	if successCnt == len(videos) {
 		a.log("ok", msg)
 	} else {

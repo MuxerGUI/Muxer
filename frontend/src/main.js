@@ -1,4 +1,5 @@
 import './style.css'
+import { t, tf, initLanguage } from './i18n.js'
 import {
   SelectDirectory, SelectFile, SelectVideoFile, SelectSubtitleFile, SelectSaveFile,
   ProcessFiles, StopProcess, ExtractSubtitles,
@@ -192,7 +193,7 @@ function bindWailsEvents() {
   EventsOn('queue:running', (v) => { _queueRunning = !!v; syncQueueButtons() })
   EventsOn('update:progress', (data) => {
     const status = document.getElementById('updateStatus')
-    if (status && _updateInstalling) status.textContent = `下载中 ${data?.pct || 0}%`
+    if (status && _updateInstalling) status.textContent = t('下载中') + ' ' + (data?.pct || 0) + '%'
   })
   EventsOn('log', e => {
     if (_wmProcessing) appendLogTo(document.getElementById('wmLogArea'), e.time, e.level, e.msg)
@@ -230,7 +231,8 @@ function bindDragDrop() {
   document.addEventListener('drop',      e => { e.preventDefault(); dropZone.classList.remove('drag-over') })
 }
 
-function startApp() {
+async function startApp() {
+  await initLanguage()
   const theme = localStorage.getItem('muxer-theme') || ''
   document.documentElement.dataset.theme = theme
   const themeBtn = document.getElementById('themeToggle')
@@ -536,6 +538,7 @@ const LOG_MAX_LINES = 1000
 
 function appendLogTo(area, time, level, msg) {
   if (!area) return
+  msg = t(msg)
   const line = document.createElement('div')
   line.className = 'log-line'
   line.innerHTML = `<span class="log-time">${escapeHtml(time)}</span><span class="log-msg-${level}">${escapeHtml(msg)}</span>`
@@ -592,20 +595,20 @@ function busyReason() {
 async function runJob(label, fn, opts = {}) {
   const { checkBusy = true, before, after } = opts
   if (checkBusy && isBusy()) {
-    toast(`${busyReason()}正在执行，请等待完成或停止后再试`, 'warn')
+    toast(t(busyReason()) + t('正在执行，请等待完成或停止后再试'), 'warn')
     return false
   }
   try {
     before?.()
     const r = await fn()
     if (r === false) {
-      toast(`${label}失败，请查看日志`, 'error')
+      toast(t(label) + t('失败，请查看日志'), 'error')
       return false
     }
     return r
   } catch (e) {
-    appendLog(now(), 'error', `${label}调用失败: ${e}`)
-    toast(`${label}失败: ${e}`, 'error')
+    appendLog(now(), 'error', t(label) + t('调用失败') + ': ' + e)
+    toast(t(label) + t('调用失败') + ': ' + e, 'error')
     return false
   } finally {
     after?.()
@@ -740,7 +743,7 @@ window.startProcess = async function () {
   const outputDir = document.getElementById('outputDir').value.trim()
   if (!inputDir)  { toast('请先选择输入目录', 'warn'); return }
   if (!outputDir) { toast('请先选择输出目录', 'warn'); return }
-  if (isBusy()) { toast(`${busyReason()}正在执行，请等待完成或停止后再试`, 'warn'); return }
+  if (isBusy()) { toast(t(busyReason()) + t('正在执行，请等待完成或停止后再试'), 'warn'); return }
   setProcessing(true)
 
   const activePreset = document.querySelector('.preset-btn.active')
@@ -934,15 +937,15 @@ function renderQueue(tasks) {
   empty.classList.add('hidden')
 
   list.innerHTML = tasks.map((t, i) => {
-    const label = _statusLabel[t.status] || t.status
+    const label = t(_statusLabel[t.status] || t.status)
     const cls   = _statusClass[t.status] || ''
-    const mode  = t.opts.hardsub ? '硬字幕' : '软字幕'
+    const mode  = t(t.opts.hardsub ? '硬字幕' : '软字幕')
     const codec = (t.opts.codec || 'copy').toUpperCase()
     const time  = t.startedAt ? `${t.addedAt} → ${t.startedAt}` : t.addedAt
     const canRemove = t.status !== 'running'
     const eName = escapeHtml(t.name)
     const eDir  = escapeHtml(t.opts.inputDir || '')
-    const eErr  = t.err ? escapeHtml(t.err) : ''
+    const eErr  = t.err ? escapeHtml(t(t.err)) : ''
     const eId   = escapeHtml(t.id)
     return `<div class="queue-row">
       <span class="queue-idx">${i + 1}</span>
@@ -1007,8 +1010,8 @@ function renderPreview(r) {
   const saving   = r.ratio > 0 ? ((1 - r.ratio) * 100) : 0
   const bigger   = saving < 0
   const savingTxt = bigger
-    ? `<span style="color:#c0392b;font-weight:700">⚠ 变大 ${Math.abs(saving).toFixed(1)}%</span>`
-    : `<span style="color:#27ae60;font-weight:700">节省 ${saving.toFixed(1)}%</span>`
+    ? `<span style="color:#c0392b;font-weight:700">⚠ ${t('变大')} ${Math.abs(saving).toFixed(1)}%</span>`
+    : `<span style="color:#27ae60;font-weight:700">${t('节省')} ${saving.toFixed(1)}%</span>`
 
   const fmtSize = (mb) => mb >= 1024 ? (mb / 1024).toFixed(2) + ' GB' : mb.toFixed(1) + ' MB'
 
@@ -1027,24 +1030,24 @@ function renderPreview(r) {
     </div>
     <div class="preview-stat">
       <span class="preview-stat-label">编码</span>
-      <span class="preview-stat-val">${r.codec} · CRF ${r.crf || '基准'}</span>
+      <span class="preview-stat-val">${r.codec} · CRF ${r.crf || t('基准')}</span>
     </div>
     <div class="preview-stat" style="grid-column:1/-1;font-size:11px;color:var(--text-hint);font-weight:400">预估仅供参考</div>`
 
   let shotHtml = ''
   if (r.originalShot) {
     shotHtml += `<div class="preview-shot-wrap">
-      <div class="preview-shot-label">原始帧</div>
-      <img class="preview-shot-img" src="${r.originalShot}" alt="原始" />
+      <div class="preview-shot-label">${t('原始帧')}</div>
+      <img class="preview-shot-img" src="${r.originalShot}" alt="${t('原始帧')}" />
     </div>`
   }
   if (r.compressedShot) {
     shotHtml += `<div class="preview-shot-wrap">
-      <div class="preview-shot-label">压缩后（${r.clipDurationSec.toFixed(0)}s 片段）</div>
-      <img class="preview-shot-img" src="${r.compressedShot}" alt="压缩后" />
+      <div class="preview-shot-label">${tf('压缩后（%ss 片段）', r.clipDurationSec.toFixed(0))}</div>
+      <img class="preview-shot-img" src="${r.compressedShot}" alt="${t('压缩后')}" />
     </div>`
   }
-  shots.innerHTML = shotHtml || '<span style="color:var(--text-hint);font-size:13px">截图获取失败</span>'
+  shots.innerHTML = shotHtml || `<span style="color:var(--text-hint);font-size:13px">${t('截图获取失败')}</span>`
 
   panel.classList.remove('hidden')
   panel.scrollIntoView({ behavior: 'smooth', block: 'nearest' })
@@ -1595,7 +1598,7 @@ window.checkFFmpegEnv = async function () {
     GetFFmpegInfo(), DetectGPU(), DetectEncoders()
   ])
   verEl.textContent = version
-  gpuEl.textContent = gpu ? ('显卡: ' + gpu.replace(/\n/g, '  |  ')) : '显卡: 未检测到'
+  gpuEl.textContent = t('显卡') + ': ' + (gpu ? gpu.replace(/\n/g, '  |  ') : t('未检测到'))
 
   const labels = {
     'libx264':    'CPU · H.264',    'libx265':    'CPU · H.265',
@@ -1621,16 +1624,16 @@ function renderCapabilities(list) {
 
   const bad = list.filter(c => !c.ok)
   const head = bad.length === 0
-    ? `<div class="field-hint" style="color:var(--enc-ok-text)">能力自检：${list.length} 项全部通过</div>`
-    : `<div class="field-hint" style="color:var(--enc-na-text)">能力自检：${bad.length}/${list.length} 项存在问题</div>`
+    ? `<div class="field-hint" style="color:var(--enc-ok-text)">${t('能力自检')}：${list.length} ${t('项全部通过')}</div>`
+    : `<div class="field-hint" style="color:var(--enc-na-text)">${t('能力自检')}：${bad.length}/${list.length} ${t('项存在问题')}</div>`
 
   const okTags = list.filter(c => c.ok)
-    .map(c => `<span class="enc-tag enc-ok">${escapeHtml(c.name)}</span>`).join('')
+    .map(c => `<span class="enc-tag enc-ok">${escapeHtml(t(c.name))}</span>`).join('')
   const badRows = bad.map(c => `
     <div style="margin-top:6px">
-      <span class="enc-tag enc-na">${c.fatal ? '致命' : '降级'} · ${escapeHtml(c.name)}</span>
-      <div class="field-hint" style="margin-top:2px">${escapeHtml(c.detail)}</div>
-      <div class="field-hint" style="margin-top:2px">影响：${escapeHtml(c.impact)}</div>
+      <span class="enc-tag enc-na">${c.fatal ? t('致命') : t('降级')} · ${escapeHtml(t(c.name))}</span>
+      <div class="field-hint" style="margin-top:2px">${escapeHtml(t(c.detail))}</div>
+      <div class="field-hint" style="margin-top:2px">${t('影响')}：${escapeHtml(t(c.impact))}</div>
     </div>`).join('')
 
   el.innerHTML = head + badRows + `<div class="encoder-list" style="margin-top:6px">${okTags}</div>`
@@ -1659,7 +1662,7 @@ window.renderHistory = function renderHistory() {
              : mode === 'fail' ? all.filter(e => !e.ok)
              : all
   const okCount = all.filter(e => e.ok).length
-  cnt.textContent = `共 ${all.length} 条（成功 ${okCount} · 失败 ${all.length - okCount}）`
+  cnt.textContent = tf('共 %s 条（成功 %s · 失败 %s）', all.length, okCount, all.length - okCount)
 
   if (list.length === 0) {
     el.innerHTML = '<div class="history-empty">暂无记录</div>'
@@ -1677,9 +1680,9 @@ window.renderHistory = function renderHistory() {
 
 window.exportHistoryCSV = function () {
   const list = loadHistory()
-  if (list.length === 0) { toast('暂无记录可导出', 'warn'); return }
+  if (list.length === 0) { toast(t('暂无记录可导出'), 'warn'); return }
   const esc = v => `"${String(v ?? '').replace(/"/g, '""')}"`
-  const rows = [['时间', '文件', '模式', '耗时', '结果'].map(esc).join(',')]
+  const rows = [[t('时间'), t('文件'), t('模式'), t('耗时'), t('结果')].map(esc).join(',')]
   for (const e of list) {
     rows.push([e.time, e.file, e.mode, e.elapsed, e.ok ? '成功' : '失败'].map(esc).join(','))
   }
@@ -1689,7 +1692,7 @@ window.exportHistoryCSV = function () {
   a.download = `Muxer处理记录_${new Date().toISOString().slice(0, 10)}.csv`
   a.click()
   setTimeout(() => URL.revokeObjectURL(a.href), 1000)
-  toast(`已导出 ${list.length} 条记录`, 'ok')
+  toast(tf('已导出 %s 条记录', list.length), 'ok')
 }
 
 window.clearHistory = function () {
@@ -1697,7 +1700,7 @@ window.clearHistory = function () {
   if (n === 0) { toast('暂无记录', 'warn'); return }
   localStorage.removeItem('muxer-history')
   renderHistory()
-  toast(`已清空 ${n} 条记录`, 'ok')
+  toast(tf('已清空 %s 条记录', n), 'ok')
 }
 
 
@@ -1732,12 +1735,12 @@ window.checkUpdate = async function () {
   const status = document.getElementById('updateStatus')
   if (!btn || btn.disabled) return
   btn.disabled = true
-  if (status) status.textContent = '检测中...'
+  if (status) status.textContent = t('检测中...')
   let info
   try {
     info = await CheckUpdate(true)
   } catch (e) {
-    if (status) status.textContent = '检测失败: ' + e
+    if (status) status.textContent = t('检测失败') + ': ' + e
     btn.disabled = false
     return
   }
@@ -1748,15 +1751,15 @@ window.checkUpdate = async function () {
   if (info.error) {
     text = info.error
   } else if (info.hasUpdate) {
-    text = `发现新版本 ${info.latest}${info.publishedAt ? ' · ' + info.publishedAt : ''}`
+    text = t('发现新版本') + ' ' + info.latest + (info.publishedAt ? ' · ' + info.publishedAt : '')
   } else {
-    status.textContent = `已是最新 ${info.current}`
+    status.textContent = t('已是最新') + ' ' + info.current
     return
   }
 
   const link = document.createElement('a')
   link.href = '#'
-  link.textContent = '打开下载页'
+  link.textContent = t('打开下载页')
   link.onclick = (e) => {
     e.preventDefault()
     window.openLink(info.url || '')
@@ -1765,7 +1768,7 @@ window.checkUpdate = async function () {
   if (info.hasUpdate && !info.error) {
     const install = document.createElement('a')
     install.href = '#'
-    install.textContent = '下载并安装'
+    install.textContent = t('下载并安装')
     install.onclick = (e) => {
       e.preventDefault()
       installUpdate(info.latest)
@@ -1784,7 +1787,7 @@ async function installUpdate(version) {
   if (_updateInstalling || !status) return
   _updateInstalling = true
   if (btn) btn.disabled = true
-  status.textContent = '下载中 0%'
+  status.textContent = t('下载中') + ' 0%'
   let res
   try {
     res = await InstallUpdate(version)
@@ -1794,10 +1797,10 @@ async function installUpdate(version) {
   _updateInstalling = false
   if (btn) btn.disabled = false
   if (!res.ok) {
-    status.textContent = '更新失败: ' + (res.error || '未知错误')
+    status.textContent = t('更新失败') + ': ' + (res.error || t('未知错误'))
     return
   }
-  status.textContent = res.error || (res.mode === 'installer' ? '安装包已启动' : '正在重新启动')
+  status.textContent = res.error || (res.mode === 'installer' ? t('安装包已启动') : t('正在重新启动'))
 }
 
 async function loadBrandConfig() {
@@ -1842,7 +1845,7 @@ async function refreshDiskUsage() {
   let u
   try { u = await GetDiskUsage(dir) } catch (_) { hint.textContent = ''; return }
   if (!u?.available) { hint.textContent = ''; return }
-  hint.textContent = `可用空间：${u.freeText}` + (u.lowWarning ? '　⚠ 空间偏低' : '')
+  hint.textContent = t('可用空间') + '：' + u.freeText + (u.lowWarning ? '　⚠ ' + t('空间偏低') : '')
   hint.style.color = u.lowWarning ? 'var(--warn, #c77)' : ''
 }
 
@@ -1905,19 +1908,19 @@ function renderCustomPresets() {
 }
 
 window.saveCustomPreset = function () {
-  const name = (prompt('方案名称：') || '').trim()
+  const name = (prompt(t('方案名称：')) || '').trim()
   if (!name) return
   const list = loadCustomPresets()
   const idx = list.findIndex(p => p.name === name)
   const entry = { name, opts: snapshotEncodeOpts() }
   if (idx >= 0) {
-    if (!confirm(`已存在同名方案「${name}」，覆盖吗？`)) return
+    if (!confirm(tf('已存在同名方案「%s」，覆盖吗？', name))) return
     list[idx] = entry
   } else {
     list.push(entry)
   }
   storeCustomPresets(list)
-  toast(`已保存方案「${name}」`, 'ok')
+  toast(tf('已保存方案「%s」', name), 'ok')
 }
 
 window.applyCustomPreset = function (i) {
@@ -1925,14 +1928,14 @@ window.applyCustomPreset = function (i) {
   if (!p) return
   document.querySelectorAll('.preset-btn').forEach(b => b.classList.remove('active'))
   applyEncodeSnapshot(p.opts)
-  toast(`已应用方案「${p.name}」`, 'ok')
+  toast(tf('已应用方案「%s」', p.name), 'ok')
 }
 
 window.deleteCustomPreset = function (i) {
   const list = loadCustomPresets()
   const p = list[i]
   if (!p) return
-  if (!confirm(`删除方案「${p.name}」？`)) return
+  if (!confirm(tf('删除方案「%s」？', p.name))) return
   list.splice(i, 1)
   storeCustomPresets(list)
   toast('已删除', 'ok')
@@ -1994,7 +1997,7 @@ window.copyCmd = function (text) {
 let _toastTimer = null
 function toast(msg, type = 'warn') {
   const el = document.getElementById('toast')
-  el.textContent = msg
+  el.textContent = t(msg)
   el.className = `show toast-${type}`
   clearTimeout(_toastTimer)
   _toastTimer = setTimeout(() => { el.className = '' }, 2800)
@@ -2256,7 +2259,7 @@ window.concatVideos = async function () {
 
 
 window.selectMergeSub = async function (n) {
-  const f = await SelectSubtitleFile('选择字幕文件 ' + n)
+  const f = await SelectSubtitleFile(n === 1 ? '选择第一个字幕文件（SRT / ASS）' : '选择第二个字幕文件（SRT / ASS）')
   if (f) document.getElementById('mergeSub' + n).value = f
 }
 
@@ -3030,7 +3033,7 @@ function setWmProcessing(active) {
 window.packWatermarkOutput = async function () {
   const outputDir = document.getElementById('wmOutputDir').value.trim()
   if (!outputDir) { wmLog('warn', '请先选择输出目录'); return }
-  if (isBusy()) { toast(`${busyReason()}正在执行，请等待完成或停止后再试`, 'warn'); return }
+  if (isBusy()) { toast(t(busyReason()) + t('正在执行，请等待完成或停止后再试'), 'warn'); return }
   document.getElementById('wmLogArea').innerHTML = ''
   _wmProcessing = true
   setWmProcessing(true)
