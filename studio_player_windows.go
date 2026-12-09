@@ -7,6 +7,7 @@ import (
 	"context"
 	"encoding/json"
 	"fmt"
+	"io"
 	"os"
 	"os/exec"
 	"path/filepath"
@@ -115,12 +116,13 @@ func placeStudioHost(x, y, w, h int) {
 	if owner != 0 {
 		procClientToScreen.Call(owner, uintptr(unsafe.Pointer(&pt)))
 	}
+	insert := owner
 	procSetWindowPos.Call(
-		host, 0,
+		host, insert,
 		uintptr(int32(pt.X)+int32(x)),
 		uintptr(int32(pt.Y)+int32(y)),
 		uintptr(w), uintptr(h),
-		0x0010|0x0040,
+		0x0010|0x0040|0x0200,
 	)
 }
 
@@ -167,6 +169,7 @@ type studioPlayer struct {
 	assPath  string
 	subReady bool
 	paused   bool
+	full     bool
 	dur      float64
 	lastTick time.Time
 	pending  bool
@@ -220,6 +223,12 @@ func (a *App) StudioSetCues(resX, resY int, cues []StudioCue) {
 }
 
 func (a *App) StudioSetBounds(x, y, w, h int) {
+	player.mu.Lock()
+	full := player.full
+	player.mu.Unlock()
+	if full {
+		return
+	}
 	if w < 20 || h < 20 {
 		hideStudioHost()
 		return
@@ -231,9 +240,22 @@ func (a *App) StudioHide() {
 	hideStudioHost()
 }
 
+func (a *App) StudioWatch(on bool) {
+	if on {
+		player.cmdSend("script-message", "muxer-mode", "watch")
+		player.cmdSend("script-message-to", "osc", "osc-visibility", "auto", "no-osd")
+		return
+	}
+	player.cmdSend("set_property", "fullscreen", false)
+	player.cmdSend("script-message", "muxer-mode", "edit")
+	player.cmdSend("script-message-to", "osc", "osc-visibility", "never", "no-osd")
+}
+
 func (p *studioPlayer) ensure(a *App) error {
 	p.mu.Lock()
-	alive := p.cmd != nil && p.cmd.Process != nil && p.cmd.ProcessState == nil && p.rw != nil
+	studioMu.Lock()
+	alive := p.rw != nil && pidAlive(studioPlayerPID)
+	studioMu.Unlock()
 	p.app = a
 	p.mu.Unlock()
 	if alive {
@@ -253,7 +275,7 @@ func (p *studioPlayer) ensure(a *App) error {
 		return err
 	}
 	assPath := filepath.Join(os.TempDir(), "muxer-studio-view.ass")
-	pipe := `\\.\pipe\muxer-studio-player`
+	pipe := fmt.Sprintf(`\\.\pipe\muxer-studio-%d`, time.Now().UnixNano())
 	args := []string{
 		"--wid=" + strconv.FormatUint(uint64(host), 10),
 		"--input-ipc-server=" + pipe,
@@ -261,12 +283,10 @@ func (p *studioPlayer) ensure(a *App) error {
 		"--idle=yes",
 		"--force-window=yes",
 		"--keepaspect=yes",
-		"--osc=no",
-		"--osd-level=0",
+		"--script-opts=osc-visibility=never",
+		"--osd-level=1",
 		"--no-border",
 		"--no-terminal",
-		"--input-default-bindings=no",
-		"--input-vo-keyboard=no",
 		"--cursor-autohide=no",
 		"--hwdec=auto",
 	}
@@ -280,9 +300,9 @@ func (p *studioPlayer) ensure(a *App) error {
 	noteStudioPlayer(cmd.Process.Pid)
 	errBuf := make(chan string, 1)
 	go func() {
-		b := make([]byte, 2048)
-		n, _ := stderr.Read(b)
-		errBuf <- strings.TrimSpace(string(b[:n]))
+		b, _ := io.ReadAll(io.LimitReader(stderr, 4096))
+		io.Copy(io.Discard, stderr)
+		errBuf <- strings.TrimSpace(string(b))
 	}()
 	var rw *os.File
 	var openErr error
@@ -295,7 +315,7 @@ func (p *studioPlayer) ensure(a *App) error {
 		time.Sleep(50 * time.Millisecond)
 	}
 	if openErr != nil {
-		killPIDTree(cmd.Process.Pid)
+		killStudioPlayer()
 		tail := ""
 		select {
 		case tail = <-errBuf:
@@ -319,6 +339,7 @@ func (p *studioPlayer) ensure(a *App) error {
 	p.cmdSend("observe_property", 3, "pause")
 	p.cmdSend("observe_property", 4, "width")
 	p.cmdSend("observe_property", 5, "height")
+	p.cmdSend("observe_property", 6, "fullscreen")
 	return nil
 }
 
@@ -430,6 +451,14 @@ func (p *studioPlayer) onMessage(msg map[string]any) {
 				p.playH = int(n)
 				p.mu.Unlock()
 			}
+		case "fullscreen":
+			on, ok := msg["data"].(bool)
+			if !ok {
+				return
+			}
+			p.mu.Lock()
+			p.full = on
+			p.mu.Unlock()
 		}
 	case "file-loaded":
 		p.mu.Lock()
@@ -522,7 +551,7 @@ func studioASS(cues []StudioCue, rx, ry int) string {
 	fmt.Fprintf(&b, "[Script Info]\nScriptType: v4.00+\nPlayResX: %d\nPlayResY: %d\nWrapStyle: 0\nScaledBorderAndShadow: yes\n\n", rx, ry)
 	b.WriteString("[V4+ Styles]\n")
 	b.WriteString("Format: Name, Fontname, Fontsize, PrimaryColour, SecondaryColour, OutlineColour, BackColour, Bold, Italic, Underline, StrikeOut, ScaleX, ScaleY, Spacing, Angle, BorderStyle, Outline, Shadow, Alignment, MarginL, MarginR, MarginV, Encoding\n")
-	fmt.Fprintf(&b, "Style: Default,Microsoft YaHei,%d,&H00FFFFFF,&H000000FF,&H00000000,&H80000000,0,0,0,0,100,100,0,0,1,2,0,2,20,20,40,1\n\n", fs)
+	fmt.Fprintf(&b, "Style: Default,Microsoft YaHei,%d,&H00FFFFFF,&H000000FF,&H00000000,&H64000000,0,0,0,0,100,100,0,0,1,1,1,2,20,20,40,1\n\n", fs)
 	b.WriteString("[Events]\nFormat: Layer, Start, End, Style, Name, MarginL, MarginR, MarginV, Effect, Text\n")
 	for _, c := range cues {
 		if !(c.End > c.Start) {

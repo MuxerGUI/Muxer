@@ -86,16 +86,6 @@ export function PlaySoundStartProcess():Promise<void>;
 
 export function PrepareStudioPreview(arg1:string):Promise<main.StudioPreview>;
 
-export function StudioCmd(arg1:string,arg2:number):Promise<void>;
-
-export function StudioHide():Promise<void>;
-
-export function StudioOpen(arg1:string):Promise<string>;
-
-export function StudioSetBounds(arg1:number,arg2:number,arg3:number,arg4:number):Promise<void>;
-
-export function StudioSetCues(arg1:number,arg2:number,arg3:Array<any>):Promise<void>;
-
 export function PreviewCompress(arg1:main.ProcessOptions):Promise<main.PreviewResult>;
 
 export function ProcessDedup(arg1:main.DedupOptions):Promise<boolean>;
@@ -151,6 +141,18 @@ export function StartQueue(arg1:string,arg2:string):Promise<boolean>;
 export function StopProcess():Promise<void>;
 
 export function StopQueue():Promise<void>;
+
+export function StudioCmd(arg1:string,arg2:number):Promise<void>;
+
+export function StudioHide():Promise<void>;
+
+export function StudioOpen(arg1:string):Promise<string>;
+
+export function StudioSetBounds(arg1:number,arg2:number,arg3:number,arg4:number):Promise<void>;
+
+export function StudioSetCues(arg1:number,arg2:number,arg3:Array<main.StudioCue>):Promise<void>;
+
+export function StudioWatch(arg1:boolean):Promise<void>;
 
 export function TakeScreenshot(arg1:string,arg2:string,arg3:string):Promise<boolean>;
 

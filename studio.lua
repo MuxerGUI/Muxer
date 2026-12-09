@@ -1,4 +1,5 @@
 local down = false
+local mode = "edit"
 
 local function send(kind)
     local p = mp.get_property_native("mouse-pos")
@@ -16,18 +17,37 @@ local function send(kind)
         tostring(vw), tostring(vh))
 end
 
-mp.add_key_binding("MBTN_LEFT", "muxerleft", function(e)
-    if e.event == "down" then
-        down = true
-        send("down")
-    elseif e.event == "up" then
-        down = false
-        send("up")
+local function arm_edit()
+    mp.add_key_binding("MBTN_LEFT", "muxerleft", function(e)
+        if mode ~= "edit" then
+            return
+        end
+        if e.event == "down" then
+            down = true
+            send("down")
+        elseif e.event == "up" then
+            down = false
+            send("up")
+        end
+    end, {complex = true})
+end
+
+local function set_mode(nextMode)
+    mode = nextMode or "edit"
+    down = false
+    if mode == "watch" then
+        mp.remove_key_binding("muxerleft")
+        return
     end
-end, {complex = true})
+    arm_edit()
+end
+
+arm_edit()
+
+mp.register_script_message("muxer-mode", set_mode)
 
 mp.observe_property("mouse-pos", "native", function()
-    if down then
+    if mode == "edit" and down then
         send("move")
     end
 end)

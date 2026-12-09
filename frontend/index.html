@@ -839,11 +839,12 @@
           <div class="studio-transport">
             <button id="studioPlayBtn" class="btn btn-secondary btn-sm" data-i18n-live="1" onclick="studioTogglePlay()">播放</button>
             <span id="studioClock" class="studio-clock">00:00:00.000</span>
-            <button class="btn btn-ghost btn-sm" onclick="studioSetStart()">设起点</button>
-            <button class="btn btn-ghost btn-sm" onclick="studioSetEndNext()">设终点并到下一条</button>
-            <button class="btn btn-ghost btn-sm" onclick="studioPlayLine()">听这一句</button>
-            <button class="btn btn-ghost btn-sm" onclick="studioPlayEdge('head')">听开头</button>
-            <button class="btn btn-ghost btn-sm" onclick="studioPlayEdge('tail')">听结尾</button>
+            <button class="btn btn-ghost btn-sm studio-edit" onclick="studioSetStart()">设起点</button>
+            <button class="btn btn-ghost btn-sm studio-edit" onclick="studioSetEndNext()">设终点并到下一条</button>
+            <button class="btn btn-ghost btn-sm studio-edit" onclick="studioPlayLine()">听这一句</button>
+            <button class="btn btn-ghost btn-sm studio-edit" onclick="studioPlayEdge('head')">听开头</button>
+            <button class="btn btn-ghost btn-sm studio-edit" onclick="studioPlayEdge('tail')">听结尾</button>
+            <button id="studioWatchBtn" class="btn btn-secondary btn-sm" data-i18n-live="1" onclick="studioToggleWatch()">观看</button>
             <button class="btn btn-ghost btn-sm" onclick="studioFullscreen()">全屏</button>
             <span id="studioStatus" class="studio-status" data-i18n-live="1"></span>
           </div>

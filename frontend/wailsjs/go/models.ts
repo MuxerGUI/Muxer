@@ -593,6 +593,28 @@ export namespace main {
 		    return a;
 		}
 	}
+	export class StudioCue {
+	    start: number;
+	    end: number;
+	    text: string;
+	    format: string;
+	    x: number;
+	    y: number;
+	
+	    static createFrom(source: any = {}) {
+	        return new StudioCue(source);
+	    }
+	
+	    constructor(source: any = {}) {
+	        if ('string' === typeof source) source = JSON.parse(source);
+	        this.start = source["start"];
+	        this.end = source["end"];
+	        this.text = source["text"];
+	        this.format = source["format"];
+	        this.x = source["x"];
+	        this.y = source["y"];
+	    }
+	}
 	export class StudioPreview {
 	    url: string;
 	    duration: number;

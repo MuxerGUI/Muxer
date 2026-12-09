@@ -1,6 +1,6 @@
 import { t, tf } from './i18n.js'
 import { EventsOn } from '../wailsjs/runtime/runtime.js'
-import { StudioOpen, StudioCmd, StudioSetCues, StudioSetBounds, StudioHide, SelectVideoFile, ReadTextFile } from '../wailsjs/go/main/App.js'
+import { StudioOpen, StudioCmd, StudioSetCues, StudioSetBounds, StudioHide, StudioWatch, SelectVideoFile, ReadTextFile } from '../wailsjs/go/main/App.js'
 
 const ANCHOR = {
   1: 'translate(0, -100%)',
@@ -28,6 +28,7 @@ let busyOn = false
 let srcStamp = 0
 let barCache = null
 let extPlay = false
+let watching = false
 let extTime = 0
 let extDur = 0
 let extPaused = true
@@ -524,6 +525,15 @@ function pushCues() {
   }, 40)
 }
 
+function setWatch(on) {
+  watching = !!on
+  document.querySelector('.studio')?.classList.toggle('watching', watching)
+  const b = document.getElementById('studioWatchBtn')
+  if (b) b.textContent = t(watching ? '返回编辑' : '观看')
+  if (extPlay) StudioWatch(watching)
+  setTimeout(sendBounds, 60)
+}
+
 function sendBounds() {
   if (!extPlay) return
   const wrap = document.getElementById('studioVideoWrap')
@@ -965,7 +975,13 @@ export function initStudio() {
     }
   })
   document.addEventListener('fullscreenchange', () => { drawWave(); layoutCues() })
-  document.addEventListener('muxer-lang', () => { syncPlayLabel(); syncStatus(); paintCue(true) })
+  document.addEventListener('muxer-lang', () => {
+    syncPlayLabel()
+    syncStatus()
+    paintCue(true)
+    const b = document.getElementById('studioWatchBtn')
+    if (b) b.textContent = t(watching ? '返回编辑' : '观看')
+  })
   window.addEventListener('resize', () => { drawWave(); layoutCues() })
   if (window.ResizeObserver) {
     const ro = new ResizeObserver(() => { drawWave(); layoutCues() })
@@ -996,8 +1012,15 @@ export function initStudio() {
     const video = vid()
     if (video && !video.paused) video.pause()
   }
-  window.studioHidePlayer = () => { if (extPlay) StudioHide() }
+  window.studioHidePlayer = () => {
+    if (watching) setWatch(false)
+    if (extPlay) StudioHide()
+  }
   window.studioSyncBounds = sendBounds
+  window.studioToggleWatch = () => {
+    if (!extPlay) return
+    setWatch(!watching)
+  }
   window.studioReset = () => {
     sel = -1
     pending = null

@@ -696,7 +696,7 @@ body {
   cursor: move;
   user-select: none;
 }
-.studio-cue.on { outline: 1px solid rgba(255, 255, 255, 0.85); }
+.studio-cue.on { text-shadow: 0 0 6px #000, 0 1px 2px #000; }
 .studio-empty { position: absolute; left: 50%; top: 50%; transform: translate(-50%, -50%); z-index: 3; }
 .btn.studio-empty:active { transform: translate(-50%, calc(-50% + 1px)); }
 .studio-busy {
@@ -739,6 +739,11 @@ body {
   font-size: 11px;
   color: var(--text-hint);
 }
+.studio.watching .studio-side,
+.studio.watching .studio-wave,
+.studio.watching .studio-edit { display: none; }
+.studio.watching .studio-video-wrap { min-height: 0; }
+
 .studio-stage:fullscreen,
 .studio-stage:-webkit-full-screen {
   display: flex;

@@ -103,6 +103,20 @@ func noteStudioPlayer(pid int) {
 	studioMu.Unlock()
 }
 
+func pidAlive(pid int) bool {
+	if pid <= 0 {
+		return false
+	}
+	h, err := syscall.OpenProcess(0x1000, false, uint32(pid))
+	if err != nil {
+		return false
+	}
+	defer syscall.CloseHandle(h)
+	var code uint32
+	err = syscall.GetExitCodeProcess(h, &code)
+	return err == nil && code == 259
+}
+
 func killPIDTree(pid int) {
 	if pid <= 0 {
 		return
@@ -114,9 +128,13 @@ func killPIDTree(pid int) {
 
 func killStudioWorkers() {
 	studioMu.Lock()
+	cancel := studioCancel
 	pids := append([]int(nil), studioWorkers...)
 	studioWorkers = nil
 	studioMu.Unlock()
+	if cancel != nil {
+		cancel()
+	}
 	for _, pid := range pids {
 		killPIDTree(pid)
 	}
