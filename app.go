@@ -95,6 +95,8 @@ func (a *App) startup(ctx context.Context) {
 func (a *App) shutdown(ctx context.Context) {
 	a.stopped.Store(true)
 	a.killActiveCmdLocked()
+	cancelStudioPreview()
+	killStudioPlayer()
 }
 
 func (a *App) emit(event string, data interface{}) {
@@ -5990,6 +5992,35 @@ func parseTTMLEntries(content string) []SubtitleEntry {
 	return entries
 }
 
+func assText(s string) string {
+	s = strings.ReplaceAll(s, "\r\n", "\n")
+	return strings.ReplaceAll(s, "\n", `\N`)
+}
+
+func assPart(e SubtitleEntry, i int, def string) string {
+	if i >= 0 && i < len(e.AssParts) {
+		return e.AssParts[i]
+	}
+	return def
+}
+
+func minimalASS(entries []SubtitleEntry) string {
+	var sb strings.Builder
+	sb.WriteString("[Script Info]\nScriptType: v4.00+\nPlayResX: 1920\nPlayResY: 1080\nWrapStyle: 0\nScaledBorderAndShadow: yes\n\n")
+	sb.WriteString("[V4+ Styles]\n")
+	sb.WriteString("Format: Name, Fontname, Fontsize, PrimaryColour, SecondaryColour, OutlineColour, BackColour, Bold, Italic, Underline, StrikeOut, ScaleX, ScaleY, Spacing, Angle, BorderStyle, Outline, Shadow, Alignment, MarginL, MarginR, MarginV, Encoding\n")
+	sb.WriteString("Style: Default,Microsoft YaHei,48,&H00FFFFFF,&H000000FF,&H00000000,&H80000000,0,0,0,0,100,100,0,0,1,2,0,2,20,20,30,1\n\n")
+	sb.WriteString("[Events]\nFormat: Layer, Start, End, Style, Name, MarginL, MarginR, MarginV, Effect, Text\n")
+	for _, e := range entries {
+		fmt.Fprintf(&sb, "Dialogue: %s,%s,%s,%s,%s,%s,%s,%s,%s,%s\n",
+			assPart(e, 0, "0"), e.Start, e.End,
+			assPart(e, 1, "Default"), assPart(e, 2, ""),
+			assPart(e, 3, "0"), assPart(e, 4, "0"), assPart(e, 5, "0"),
+			assPart(e, 6, ""), assText(e.Text))
+	}
+	return sb.String()
+}
+
 func parseASSEntries(content string) []SubtitleEntry {
 	var entries []SubtitleEntry
 	idx := 1
@@ -6028,54 +6059,54 @@ func (a *App) SaveSubtitle(originalFilePath, outputFilePath string, entries []Su
 	if entries[0].Format == "ass" || entries[0].Format == "ssa" {
 		origData, err := os.ReadFile(originalFilePath)
 		if err != nil {
-			a.logf("error", "读取原始文件失败: %s", err.Error())
-			return false
-		}
-		origLines := strings.Split(strings.ReplaceAll(decodeTextFile(origData), "\r\n", "\n"), "\n")
-		formatDlg := func(e SubtitleEntry) string {
-			return fmt.Sprintf("Dialogue: %s,%s,%s,%s,%s,%s,%s,%s,%s,%s",
-				e.AssParts[0], e.Start, e.End,
-				e.AssParts[1], e.AssParts[2], e.AssParts[3],
-				e.AssParts[4], e.AssParts[5], e.AssParts[6], e.Text)
-		}
-		out := make([]string, 0, len(origLines)+4)
-		eIdx := 0
-		lastDlgOut := -1
-		for _, line := range origLines {
-			if !strings.HasPrefix(line, "Dialogue:") {
-				out = append(out, line)
-				continue
+			content = minimalASS(entries)
+		} else {
+			origLines := strings.Split(strings.ReplaceAll(decodeTextFile(origData), "\r\n", "\n"), "\n")
+			formatDlg := func(e SubtitleEntry) string {
+				return fmt.Sprintf("Dialogue: %s,%s,%s,%s,%s,%s,%s,%s,%s,%s",
+					e.AssParts[0], e.Start, e.End,
+					e.AssParts[1], e.AssParts[2], e.AssParts[3],
+					e.AssParts[4], e.AssParts[5], e.AssParts[6], assText(e.Text))
 			}
-			if eIdx >= len(entries) {
-				continue
-			}
-			e := entries[eIdx]
-			if len(e.AssParts) >= 7 {
-				out = append(out, formatDlg(e))
-			} else {
-				out = append(out, line)
-			}
-			lastDlgOut = len(out) - 1
-			eIdx++
-		}
-		if eIdx < len(entries) {
-			var extra []string
-			for _, e := range entries[eIdx:] {
-				if len(e.AssParts) >= 7 {
-					extra = append(extra, formatDlg(e))
+			out := make([]string, 0, len(origLines)+4)
+			eIdx := 0
+			lastDlgOut := -1
+			for _, line := range origLines {
+				if !strings.HasPrefix(line, "Dialogue:") {
+					out = append(out, line)
+					continue
 				}
+				if eIdx >= len(entries) {
+					continue
+				}
+				e := entries[eIdx]
+				if len(e.AssParts) >= 7 {
+					out = append(out, formatDlg(e))
+				} else {
+					out = append(out, line)
+				}
+				lastDlgOut = len(out) - 1
+				eIdx++
 			}
-			insertAt := lastDlgOut + 1
-			if lastDlgOut < 0 {
-				insertAt = len(out)
+			if eIdx < len(entries) {
+				var extra []string
+				for _, e := range entries[eIdx:] {
+					if len(e.AssParts) >= 7 {
+						extra = append(extra, formatDlg(e))
+					}
+				}
+				insertAt := lastDlgOut + 1
+				if lastDlgOut < 0 {
+					insertAt = len(out)
+				}
+				rebuilt := make([]string, 0, len(out)+len(extra))
+				rebuilt = append(rebuilt, out[:insertAt]...)
+				rebuilt = append(rebuilt, extra...)
+				rebuilt = append(rebuilt, out[insertAt:]...)
+				out = rebuilt
 			}
-			rebuilt := make([]string, 0, len(out)+len(extra))
-			rebuilt = append(rebuilt, out[:insertAt]...)
-			rebuilt = append(rebuilt, extra...)
-			rebuilt = append(rebuilt, out[insertAt:]...)
-			out = rebuilt
+			content = strings.Join(out, "\n")
 		}
-		content = strings.Join(out, "\n")
 	} else if entries[0].Format == "vtt" {
 		var sb strings.Builder
 		sb.WriteString("WEBVTT\n\n")

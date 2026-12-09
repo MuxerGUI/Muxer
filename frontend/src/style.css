@@ -574,6 +574,7 @@ body {
   display: flex; gap: 6px; padding: 8px 12px;
   align-items: center; background: var(--card-bg);
   border-bottom: 1px solid var(--card-border); flex-shrink: 0;
+  flex-wrap: wrap;
 }
 .sub-stats {
   font-size: 11px; color: var(--text-hint);
@@ -603,6 +604,7 @@ body {
   border-bottom: 1px solid var(--card-border);
 }
 .sub-row:hover { background: var(--history-toolbar-bg); }
+.sub-row.studio-on { background: color-mix(in srgb, var(--tab-accent) 16%, var(--card-bg)); }
 .sub-col-idx {
   font-size: 11px; color: var(--text-hint);
   text-align: center; padding-top: 5px;
@@ -637,6 +639,113 @@ body {
 .sub-footer-bar {
   padding: 6px 12px; background: var(--card-bg);
   border-top: 1px solid var(--card-border); flex-shrink: 0;
+}
+
+.studio {
+  flex: 1;
+  min-height: 0;
+  display: flex;
+}
+.studio-stage {
+  flex: 1;
+  min-width: 0;
+  display: flex;
+  flex-direction: column;
+  background: #111;
+}
+.studio-side {
+  width: 440px;
+  flex-shrink: 0;
+  min-width: 0;
+  display: flex;
+  flex-direction: column;
+  min-height: 0;
+  border-left: 1px solid var(--card-border);
+  background: var(--card-bg);
+}
+.studio-side .sub-editor-bar .input { min-width: 120px; }
+.studio-video-wrap {
+  position: relative;
+  flex: 1;
+  min-height: 120px;
+  background: #000;
+}
+.studio-video-wrap video {
+  width: 100%;
+  height: 100%;
+  object-fit: contain;
+  background: #000;
+  display: block;
+  cursor: pointer;
+}
+.studio-cues {
+  position: absolute;
+  inset: 0;
+  pointer-events: none;
+  overflow: hidden;
+}
+.studio-cue {
+  position: absolute;
+  max-width: 80%;
+  padding: 2px 6px;
+  color: #fff;
+  line-height: 1.35;
+  white-space: pre-wrap;
+  text-shadow: 0 0 4px #000, 0 1px 2px #000;
+  pointer-events: auto;
+  cursor: move;
+  user-select: none;
+}
+.studio-cue.on { outline: 1px solid rgba(255, 255, 255, 0.85); }
+.studio-empty { position: absolute; left: 50%; top: 50%; transform: translate(-50%, -50%); z-index: 3; }
+.btn.studio-empty:active { transform: translate(-50%, calc(-50% + 1px)); }
+.studio-busy {
+  position: absolute;
+  inset: 0;
+  z-index: 4;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  background: rgba(0, 0, 0, 0.55);
+  color: #fff;
+  font-size: 18px;
+  font-variant-numeric: tabular-nums;
+}
+.studio-wave {
+  height: 88px;
+  width: 100%;
+  flex-shrink: 0;
+  display: block;
+  background: #161616;
+  cursor: crosshair;
+}
+.studio-transport {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 6px;
+  align-items: center;
+  padding: 6px 8px;
+  background: var(--card-bg);
+  flex-shrink: 0;
+}
+.studio-clock {
+  font-family: Consolas, monospace;
+  font-size: 12px;
+  min-width: 96px;
+  font-variant-numeric: tabular-nums;
+}
+.studio-status {
+  margin-left: auto;
+  font-size: 11px;
+  color: var(--text-hint);
+}
+.studio-stage:fullscreen,
+.studio-stage:-webkit-full-screen {
+  display: flex;
+  flex-direction: column;
+  width: 100%;
+  height: 100%;
+  background: #000;
 }
 
 .settings-install-steps {

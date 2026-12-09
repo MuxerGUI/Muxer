@@ -593,6 +593,26 @@ export namespace main {
 		    return a;
 		}
 	}
+	export class StudioPreview {
+	    url: string;
+	    duration: number;
+	    peaks: number[];
+	    error?: string;
+	    detail?: string;
+	
+	    static createFrom(source: any = {}) {
+	        return new StudioPreview(source);
+	    }
+	
+	    constructor(source: any = {}) {
+	        if ('string' === typeof source) source = JSON.parse(source);
+	        this.url = source["url"];
+	        this.duration = source["duration"];
+	        this.peaks = source["peaks"];
+	        this.error = source["error"];
+	        this.detail = source["detail"];
+	    }
+	}
 	export class SubtitleEntry {
 	    index: number;
 	    start: string;

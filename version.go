@@ -8,7 +8,7 @@ import (
 )
 
 var (
-	AppVersion = "1.6.85"
+	AppVersion = "1.6.88"
 	BuildTime  = "2026年12月9日"
 )
 

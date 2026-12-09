@@ -21,10 +21,11 @@ func main() {
 		Height:           720,
 		MinWidth:         800,
 		MinHeight:        720,
-		DisableResize:    true,
-		AssetServer:      &assetserver.Options{Assets: assets},
+		DisableResize:    false,
+		AssetServer:      &assetserver.Options{Assets: assets, Middleware: studioMiddleware},
 		BackgroundColour: &options.RGBA{R: 240, G: 240, B: 240, A: 1},
 		OnStartup:        app.startup,
+		OnShutdown:       app.shutdown,
 		Bind:             []interface{}{app},
 		Windows: &windows.Options{
 			WebviewIsTransparent: false,

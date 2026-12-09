@@ -1,5 +1,6 @@
 import './style.css'
 import { t, tf, initLanguage } from './i18n.js'
+import { initStudio } from './studio.js'
 import {
   SelectDirectory, SelectFile, SelectVideoFile, SelectSubtitleFile, SelectSaveFile,
   ProcessFiles, StopProcess, ExtractSubtitles,
@@ -36,7 +37,7 @@ import {
   CheckUpdate,
   InstallUpdate,
 } from '../wailsjs/go/main/App.js'
-import { EventsOn, BrowserOpenURL } from '../wailsjs/runtime/runtime.js'
+import { EventsOn, BrowserOpenURL, WindowGetSize, WindowSetSize } from '../wailsjs/runtime/runtime.js'
 
 function installInlineHandlerPolyfill() {
   const run = (el, attr, e) => {
@@ -233,6 +234,7 @@ function bindDragDrop() {
 
 async function startApp() {
   await initLanguage()
+  initStudio()
   const theme = localStorage.getItem('muxer-theme') || ''
   document.documentElement.dataset.theme = theme
   const themeBtn = document.getElementById('themeToggle')
@@ -524,6 +526,8 @@ function autoFixFmtIfNeeded() {
 }
 
 
+let studioSavedSize = null
+
 window.switchTab = function (name) {
   const tabs = ['mux', 'tools', 'subtitle', 'watermark', 'dedup', 'queue', 'settings', 'history']
   document.querySelectorAll('.tab-btn').forEach((b, i) => {
@@ -531,6 +535,22 @@ window.switchTab = function (name) {
   })
   document.querySelectorAll('.tab-content').forEach(c => c.classList.remove('active'))
   document.getElementById('tab-' + name).classList.add('active')
+  if (name === 'subtitle') {
+    window.studioRefresh?.()
+    WindowGetSize().then(s => {
+      if (!s || s.w >= 1080) return
+      studioSavedSize = s
+      WindowSetSize(1120, Math.max(760, s.h))
+    }).catch(() => {})
+    setTimeout(() => window.studioSyncBounds?.(), 60)
+  } else {
+    window.studioPause?.()
+    window.studioHidePlayer?.()
+    if (studioSavedSize) {
+      WindowSetSize(studioSavedSize.w, studioSavedSize.h)
+      studioSavedSize = null
+    }
+  }
 }
 
 
@@ -2032,6 +2052,7 @@ function toast(msg, type = 'warn') {
   clearTimeout(_toastTimer)
   _toastTimer = setTimeout(() => { el.className = '' }, 2800)
 }
+window.toast = toast
 
 
 let _subOriginalPath = ''
@@ -2057,6 +2078,13 @@ function renderSubTable(entries) {
   body.innerHTML = ''
   body.appendChild(frag)
   body.querySelectorAll('.sub-textarea').forEach(autoResizeTa)
+  window.studioRefresh?.()
+}
+
+function padAssParts(parts) {
+  const base = ['0', 'Default', '', '0', '0', '0', '']
+  const cur = parts || []
+  return base.map((d, i) => (cur[i] == null || cur[i] === '') ? d : cur[i])
 }
 
 function autoResizeTa(ta) {
@@ -2070,7 +2098,8 @@ function collectEntries() {
   rows.forEach((row, i) => {
     const inputs = row.querySelectorAll('.sub-input')
     const ta     = row.querySelector('.sub-textarea')
-    const meta   = _subMeta[i] || { format: 'srt', assParts: [] }
+    const meta   = _subMeta[i] || { format: window._newSubFormat || 'srt', assParts: [] }
+    if (meta.format === 'ass' || meta.format === 'ssa') meta.assParts = padAssParts(meta.assParts)
     entries.push({
       index:    i + 1,
       start:    inputs[0].value.trim(),
@@ -2082,22 +2111,49 @@ function collectEntries() {
   })
   return entries
 }
+window.collectEntries = collectEntries
 
 window.saveSubtitle = async function () {
-  if (!_subOriginalPath) return
   const entries = collectEntries()
-  const ok = await SaveSubtitle(_subOriginalPath, _subOriginalPath, entries)
+  if (!entries.length) { toast('字幕内容为空', 'warn'); return }
+  let path = _subOriginalPath
+  if (!path) {
+    const fmt = entries[0].format || window._newSubFormat || 'srt'
+    const ext = (fmt === 'ass' || fmt === 'ssa') ? '.ass' : '.srt'
+    path = await SelectSaveFile('另存为', '字幕' + ext)
+    if (!path) return
+    _subOriginalPath = path
+    document.getElementById('subEditFile').value = path
+  }
+  const ok = await SaveSubtitle(path, path, entries)
   toast(ok ? '字幕已保存' : '保存失败', ok ? 'ok' : 'warn')
+  if (ok && !_assFilePath && (entries[0].format === 'ass' || entries[0].format === 'ssa')) {
+    const styles = await ReadASSStyles(path)
+    assOnFileLoaded(path, styles || [])
+    document.getElementById('assStylePanel').classList.add('hidden')
+  }
 }
 
 window.saveSubtitleAs = async function () {
-  if (!_subOriginalPath) return
-  const defaultName = _subOriginalPath.split('\\').pop()
+  const entries = collectEntries()
+  if (!entries.length) { toast('字幕内容为空', 'warn'); return }
+  const fmt = entries[0].format || window._newSubFormat || 'srt'
+  const ext = (fmt === 'ass' || fmt === 'ssa') ? '.ass' : '.srt'
+  const defaultName = _subOriginalPath ? _subOriginalPath.split(/[/\\]/).pop() : ('字幕' + ext)
   const outPath = await SelectSaveFile('另存为', defaultName)
   if (!outPath) return
-  const entries = collectEntries()
-  const ok = await SaveSubtitle(_subOriginalPath, outPath, entries)
-  toast(ok ? t('字幕已另存为') + ': ' + outPath.split('\\').pop() : t('保存失败'), ok ? 'ok' : 'warn')
+  const original = _subOriginalPath || outPath
+  const ok = await SaveSubtitle(original, outPath, entries)
+  if (ok && !_subOriginalPath) {
+    _subOriginalPath = outPath
+    document.getElementById('subEditFile').value = outPath
+  }
+  toast(ok ? t('字幕已另存为') + ': ' + outPath.split(/[/\\]/).pop() : t('保存失败'), ok ? 'ok' : 'warn')
+  if (ok && !_assFilePath && (fmt === 'ass' || fmt === 'ssa')) {
+    const styles = await ReadASSStyles(outPath)
+    assOnFileLoaded(outPath, styles || [])
+    document.getElementById('assStylePanel').classList.add('hidden')
+  }
 }
 
 function setSubStats(cnt, format) {
@@ -2124,6 +2180,7 @@ window.deleteSubRow = function (btn) {
     })
   const cnt = document.getElementById('subTableBody').querySelectorAll('.sub-row').length
   setSubStats(cnt)
+  window.studioOnDeleted?.(i)
 }
 
 
@@ -2515,8 +2572,9 @@ window.addSubtitleRow = function () {
     const lastEnd = rows[rows.length - 1].querySelectorAll('.sub-input')[1].value
     defStart = lastEnd
   }
-  const format = _subMeta.length > 0 ? _subMeta[0].format : 'srt'
+  const format = _subMeta.length > 0 ? _subMeta[0].format : (window._newSubFormat || 'srt')
   const defEnd = defStart
+  const assParts = (format === 'ass' || format === 'ssa') ? ['0', 'Default', '', '0', '0', '0', ''] : []
 
   const row = document.createElement('div')
   row.className = 'sub-row'
@@ -2530,9 +2588,10 @@ window.addSubtitleRow = function () {
   const ta = row.querySelector('.sub-textarea')
   ta.addEventListener('input', () => autoResizeTa(ta))
   body.appendChild(row)
-  _subMeta.push({ format, assParts: [] })
+  _subMeta.push({ format, assParts })
   ta.focus()
   body.scrollTop = body.scrollHeight
+  window.studioOnAdded?.(idx)
 }
 
 
@@ -2776,6 +2835,7 @@ window.selectSubEditFile = async function () {
   }
   document.getElementById('subEditFile').value = f
   _subOriginalPath = f
+  window._newSubFormat = ext === 'ass' || ext === 'ssa' ? ext : 'srt'
   const entries = await LoadSubtitle(f)
   if (!entries || entries.length === 0) {
     toast('未能解析字幕文件', 'error')
@@ -2796,6 +2856,25 @@ window.selectSubEditFile = async function () {
     document.getElementById('assStyleBtn').classList.add('hidden')
     document.getElementById('assStylePanel').classList.add('hidden')
   }
+  window.studioOnSubLoaded?.(f)
+}
+
+window.studioNewFile = function (fmt) {
+  window._newSubFormat = fmt === 'ass' ? 'ass' : 'srt'
+  _subOriginalPath = ''
+  _assFilePath = ''
+  _subMeta = []
+  const file = document.getElementById('subEditFile')
+  if (file) file.value = ''
+  renderSubTable([])
+  setSubStats(0, window._newSubFormat.toUpperCase())
+  document.getElementById('subStats').classList.remove('hidden')
+  document.getElementById('subSaveBtn').disabled = false
+  document.getElementById('subSaveAsBtn').disabled = false
+  document.getElementById('subFooterBar').classList.remove('hidden')
+  document.getElementById('assStyleBtn').classList.add('hidden')
+  document.getElementById('assStylePanel').classList.add('hidden')
+  window.studioReset?.()
 }
 
 

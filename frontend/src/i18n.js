@@ -3,7 +3,7 @@ import en from './locales/en.json'
 import { GetLanguage, SetLanguage } from '../wailsjs/go/main/App.js'
 
 const PACKS = { 'zh-TW': zhTW, en }
-const SKIP_TEXT = 'code, pre, script, style, #langSelect, #logArea, #dedupLogArea, #wmLogArea, #subTableBody, #analysisTableBody'
+const SKIP_TEXT = 'code, pre, script, style, #langSelect, #logArea, #dedupLogArea, #wmLogArea, #subTableBody, #analysisTableBody, #studioCues'
 const SKIP_ATTR = 'script, style, #langSelect'
 
 let current = 'zh-CN'

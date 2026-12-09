@@ -827,9 +827,34 @@
     </div>
 
     <div id="tab-subtitle" class="tab-content">
+      <div class="studio">
+        <div id="studioStage" class="studio-stage">
+          <div id="studioVideoWrap" class="studio-video-wrap">
+            <video id="studioVideo" playsinline></video>
+            <div id="studioCues" class="studio-cues"></div>
+            <button id="studioEmpty" class="btn btn-secondary studio-empty" onclick="studioOpenVideo()">选择视频</button>
+            <div id="studioBusy" class="studio-busy hidden" data-i18n-live="1"></div>
+          </div>
+          <canvas id="studioWave" class="studio-wave"></canvas>
+          <div class="studio-transport">
+            <button id="studioPlayBtn" class="btn btn-secondary btn-sm" data-i18n-live="1" onclick="studioTogglePlay()">播放</button>
+            <span id="studioClock" class="studio-clock">00:00:00.000</span>
+            <button class="btn btn-ghost btn-sm" onclick="studioSetStart()">设起点</button>
+            <button class="btn btn-ghost btn-sm" onclick="studioSetEndNext()">设终点并到下一条</button>
+            <button class="btn btn-ghost btn-sm" onclick="studioPlayLine()">听这一句</button>
+            <button class="btn btn-ghost btn-sm" onclick="studioPlayEdge('head')">听开头</button>
+            <button class="btn btn-ghost btn-sm" onclick="studioPlayEdge('tail')">听结尾</button>
+            <button class="btn btn-ghost btn-sm" onclick="studioFullscreen()">全屏</button>
+            <span id="studioStatus" class="studio-status" data-i18n-live="1"></span>
+          </div>
+        </div>
+        <div class="studio-side">
       <div class="sub-editor-bar">
         <input id="subEditFile" class="input" type="text" placeholder="选择 SRT / ASS 字幕文件" readonly style="flex:1" />
         <button class="btn btn-secondary" onclick="selectSubEditFile()">选择文件</button>
+        <button class="btn btn-secondary" onclick="studioOpenVideo()">选择视频</button>
+        <button class="btn btn-secondary" onclick="studioNewFile('srt')">新建SRT</button>
+        <button class="btn btn-secondary" onclick="studioNewFile('ass')">新建ASS</button>
         <button id="assStyleBtn" class="btn btn-secondary hidden" onclick="toggleAssStylePanel()" title="编辑 ASS 字幕样式">样式编辑</button>
         <button id="subSaveBtn" class="btn btn-primary" onclick="saveSubtitle()" disabled>保存</button>
         <button id="subSaveAsBtn" class="btn btn-secondary" onclick="saveSubtitleAs()" disabled>另存为</button>
@@ -851,13 +876,13 @@
         <span></span>
       </div>
       <div class="sub-table-wrap">
-        <div id="subTableBody" class="sub-table-body">
-          <div class="sub-empty">请选择字幕文件</div>
-        </div>
+        <div id="subTableBody" class="sub-table-body"></div>
       </div>
       <div id="subFooterBar" class="sub-footer-bar hidden">
         <button class="btn btn-ghost btn-sm" onclick="addSubtitleRow()">＋ 添加行</button>
         <button class="btn btn-ghost btn-sm" onclick="openFindBar()">搜索替换</button>
+      </div>
+        </div>
       </div>
 
       <div id="assStylePanel" class="ass-panel hidden">

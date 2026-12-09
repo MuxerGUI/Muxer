@@ -166,6 +166,30 @@ export function PlaySoundStartProcess() {
   return window['go']['main']['App']['PlaySoundStartProcess']();
 }
 
+export function PrepareStudioPreview(arg1) {
+  return window['go']['main']['App']['PrepareStudioPreview'](arg1);
+}
+
+export function StudioCmd(arg1, arg2) {
+  return window['go']['main']['App']['StudioCmd'](arg1, arg2);
+}
+
+export function StudioHide() {
+  return window['go']['main']['App']['StudioHide']();
+}
+
+export function StudioOpen(arg1) {
+  return window['go']['main']['App']['StudioOpen'](arg1);
+}
+
+export function StudioSetBounds(arg1, arg2, arg3, arg4) {
+  return window['go']['main']['App']['StudioSetBounds'](arg1, arg2, arg3, arg4);
+}
+
+export function StudioSetCues(arg1, arg2, arg3) {
+  return window['go']['main']['App']['StudioSetCues'](arg1, arg2, arg3);
+}
+
 export function PreviewCompress(arg1) {
   return window['go']['main']['App']['PreviewCompress'](arg1);
 }
