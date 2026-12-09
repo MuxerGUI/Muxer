@@ -1,6 +1,6 @@
 import { t, tf } from './i18n.js'
 import { EventsOn } from '../wailsjs/runtime/runtime.js'
-import { StudioOpen, StudioCmd, StudioSetCues, StudioSetBounds, StudioHide, StudioWatch, SelectVideoFile, ReadTextFile } from '../wailsjs/go/main/App.js'
+import { StudioOpen, StudioLoad, StudioCmd, StudioSetCues, StudioSetBounds, StudioHide, StudioWatch, SelectVideoFile, ReadTextFile } from '../wailsjs/go/main/App.js'
 
 const ANCHOR = {
   1: 'translate(0, -100%)',
@@ -1113,6 +1113,10 @@ export function initStudio() {
     else playRange(start, Math.min(end, start + 0.5))
   }
   window.studioFullscreen = () => {
+    if (extPlay) {
+      StudioCmd('fullscreen', 0)
+      return
+    }
     const el = document.getElementById('studioStage')
     if (!el) return
     if (document.fullscreenElement) document.exitFullscreen()
@@ -1143,6 +1147,22 @@ export function initStudio() {
     syncEmpty()
     syncPlayLabel()
     sendBounds()
+    await new Promise(r => setTimeout(r, 80))
+    if (mine !== openToken) return
+    try {
+      err = await StudioLoad(f) || ''
+    } catch (e) {
+      err = '播放器启动失败: %s\n' + ((e && e.message) || String(e))
+    }
+    if (mine !== openToken) return
+    if (err) {
+      extPlay = false
+      StudioHide()
+      const cut = err.indexOf('\n')
+      toastMsg(cut >= 0 ? tf(err.slice(0, cut), err.slice(cut + 1)) : err, 'warn')
+      syncEmpty()
+      return
+    }
     pushCues()
     drawWave()
   }

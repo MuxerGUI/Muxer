@@ -46,6 +46,12 @@ arm_edit()
 
 mp.register_script_message("muxer-mode", set_mode)
 
+mp.add_forced_key_binding("ESC", "muxeresc", function()
+    if mp.get_property_bool("fullscreen") then
+        mp.set_property("fullscreen", "no")
+    end
+end)
+
 mp.observe_property("mouse-pos", "native", function()
     if mode == "edit" and down then
         send("move")

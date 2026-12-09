@@ -11,9 +11,11 @@ import (
 	"os"
 	"os/exec"
 	"path/filepath"
+	"runtime"
 	"strconv"
 	"strings"
 	"sync"
+	"sync/atomic"
 	"syscall"
 	"time"
 	"unsafe"
@@ -33,10 +35,24 @@ var (
 	procClientToScreen = user32.NewProc("ClientToScreen")
 	procSetWindowPos   = user32.NewProc("SetWindowPos")
 	procShowWindow     = user32.NewProc("ShowWindow")
+	procGetForeground  = user32.NewProc("GetForegroundWindow")
+	procGetMessage     = user32.NewProc("GetMessageW")
+	procTranslate      = user32.NewProc("TranslateMessage")
+	procDispatch       = user32.NewProc("DispatchMessageW")
 	studioHostCB       uintptr
 	studioHost         uintptr
 	studioHostOnce     sync.Once
+	studioActivate     int32
 )
+
+type studioMsg struct {
+	Hwnd    uintptr
+	Message uint32
+	WParam  uintptr
+	LParam  uintptr
+	Time    uint32
+	Pt      screenPoint
+}
 
 type wndClassW struct {
 	Style         uint32
@@ -57,38 +73,60 @@ type screenPoint struct {
 }
 
 func studioHostProc(hwnd, msg, wp, lp uintptr) uintptr {
-	if msg == 0x0021 {
+	if msg == 0x0021 && atomic.LoadInt32(&studioActivate) == 0 {
 		return 3
+	}
+	if msg == 0x0100 && wp == 0x1B {
+		go player.cmdSend("set_property", "fullscreen", false)
 	}
 	r, _, _ := procDefWindowProc.Call(hwnd, msg, wp, lp)
 	return r
 }
 
+func studioHostThread(ready chan<- uintptr) {
+	runtime.LockOSThread()
+	studioHostCB = syscall.NewCallback(studioHostProc)
+	hinst, _, _ := kernel32Job.NewProc("GetModuleHandleW").Call(0)
+	name, _ := syscall.UTF16PtrFromString("MuxerStudioHost")
+	cls := wndClassW{
+		LpfnWndProc:   studioHostCB,
+		HInstance:     hinst,
+		HbrBackground: 4,
+		LpszClassName: name,
+	}
+	procRegisterClass.Call(uintptr(unsafe.Pointer(&cls)))
+	title, _ := syscall.UTF16PtrFromString("MuxerStudio")
+	hwnd, _, _ := procCreateWindow.Call(
+		0x08000080,
+		uintptr(unsafe.Pointer(name)),
+		uintptr(unsafe.Pointer(title)),
+		0x80000000|0x02000000|0x04000000,
+		0, 0, 640, 360,
+		findMuxerWindow(),
+		0,
+		hinst,
+		0,
+	)
+	ready <- hwnd
+	if hwnd == 0 {
+		return
+	}
+	var m studioMsg
+	for {
+		r, _, _ := procGetMessage.Call(uintptr(unsafe.Pointer(&m)), 0, 0, 0)
+		if int32(r) <= 0 {
+			return
+		}
+		procTranslate.Call(uintptr(unsafe.Pointer(&m)))
+		procDispatch.Call(uintptr(unsafe.Pointer(&m)))
+	}
+}
+
 func ensureStudioHost() uintptr {
 	studioHostOnce.Do(func() {
-		studioHostCB = syscall.NewCallback(studioHostProc)
-		hinst, _, _ := kernel32Job.NewProc("GetModuleHandleW").Call(0)
-		name, _ := syscall.UTF16PtrFromString("MuxerStudioHost")
-		cls := wndClassW{
-			LpfnWndProc:   studioHostCB,
-			HInstance:     hinst,
-			HbrBackground: 4,
-			LpszClassName: name,
-		}
-		procRegisterClass.Call(uintptr(unsafe.Pointer(&cls)))
-		title, _ := syscall.UTF16PtrFromString("MuxerStudio")
-		hwnd, _, _ := procCreateWindow.Call(
-			0x08000080,
-			uintptr(unsafe.Pointer(name)),
-			uintptr(unsafe.Pointer(title)),
-			0x80000000,
-			0, 0, 320, 180,
-			findMuxerWindow(),
-			0,
-			hinst,
-			0,
-		)
-		studioHost = hwnd
+		ready := make(chan uintptr, 1)
+		go studioHostThread(ready)
+		studioHost = <-ready
 	})
 	return studioHost
 }
@@ -116,13 +154,19 @@ func placeStudioHost(x, y, w, h int) {
 	if owner != 0 {
 		procClientToScreen.Call(owner, uintptr(unsafe.Pointer(&pt)))
 	}
+	fg, _, _ := procGetForeground.Call()
 	insert := owner
+	flags := uintptr(0x0010 | 0x0040 | 0x0200)
+	if fg == owner || fg == host {
+		insert = 0
+		flags = 0x0010 | 0x0040
+	}
 	procSetWindowPos.Call(
 		host, insert,
 		uintptr(int32(pt.X)+int32(x)),
 		uintptr(int32(pt.Y)+int32(y)),
 		uintptr(w), uintptr(h),
-		0x0010|0x0040|0x0200,
+		flags,
 	)
 }
 
@@ -170,6 +214,7 @@ type studioPlayer struct {
 	subReady bool
 	paused   bool
 	full     bool
+	watch    bool
 	dur      float64
 	lastTick time.Time
 	pending  bool
@@ -187,10 +232,27 @@ func (a *App) StudioOpen(path string) string {
 	if err != nil || st.IsDir() {
 		return "视频文件不存在"
 	}
-	killStudioWorkers()
 	if err := player.ensure(a); err != nil {
 		return "播放器启动失败: %s\n" + err.Error()
 	}
+	return ""
+}
+
+func (a *App) StudioLoad(path string) string {
+	path = strings.TrimSpace(path)
+	if path == "" {
+		return "未选择视频"
+	}
+	if st, err := os.Stat(path); err != nil || st.IsDir() {
+		return "视频文件不存在"
+	}
+	if err := player.ensure(a); err != nil {
+		return "播放器启动失败: %s\n" + err.Error()
+	}
+	killStudioWorkers()
+	player.mu.Lock()
+	player.full = false
+	player.mu.Unlock()
 	player.cmdSend("loadfile", path, "replace")
 	go a.studioWave(path)
 	return ""
@@ -206,6 +268,18 @@ func (a *App) StudioCmd(action string, sec float64) {
 		player.cmdSend("cycle", "pause")
 	case "seek":
 		player.cmdSend("seek", sec, "absolute")
+	case "fullscreen":
+		player.mu.Lock()
+		player.full = !player.full
+		on := player.full
+		watch := player.watch
+		player.mu.Unlock()
+		if on {
+			atomic.StoreInt32(&studioActivate, 1)
+		} else if !watch {
+			atomic.StoreInt32(&studioActivate, 0)
+		}
+		player.cmdSend("set_property", "fullscreen", on)
 	}
 }
 
@@ -241,11 +315,16 @@ func (a *App) StudioHide() {
 }
 
 func (a *App) StudioWatch(on bool) {
+	player.mu.Lock()
+	player.watch = on
+	player.mu.Unlock()
 	if on {
+		atomic.StoreInt32(&studioActivate, 1)
 		player.cmdSend("script-message", "muxer-mode", "watch")
 		player.cmdSend("script-message-to", "osc", "osc-visibility", "auto", "no-osd")
 		return
 	}
+	atomic.StoreInt32(&studioActivate, 0)
 	player.cmdSend("set_property", "fullscreen", false)
 	player.cmdSend("script-message", "muxer-mode", "edit")
 	player.cmdSend("script-message-to", "osc", "osc-visibility", "never", "no-osd")
@@ -281,14 +360,15 @@ func (p *studioPlayer) ensure(a *App) error {
 		"--input-ipc-server=" + pipe,
 		"--script=" + luaPath,
 		"--idle=yes",
-		"--force-window=yes",
 		"--keepaspect=yes",
+		"--vo=gpu",
+		"--gpu-context=d3d11",
+		"--hwdec=auto-copy",
 		"--script-opts=osc-visibility=never",
 		"--osd-level=1",
 		"--no-border",
 		"--no-terminal",
 		"--cursor-autohide=no",
-		"--hwdec=auto",
 	}
 	cmd := exec.Command(mpv, args...)
 	cmd.Dir = filepath.Dir(mpv)
@@ -458,7 +538,13 @@ func (p *studioPlayer) onMessage(msg map[string]any) {
 			}
 			p.mu.Lock()
 			p.full = on
+			watch := p.watch
 			p.mu.Unlock()
+			if on {
+				atomic.StoreInt32(&studioActivate, 1)
+			} else if !watch {
+				atomic.StoreInt32(&studioActivate, 0)
+			}
 		}
 	case "file-loaded":
 		p.mu.Lock()

@@ -146,6 +146,8 @@ export function StudioCmd(arg1:string,arg2:number):Promise<void>;
 
 export function StudioHide():Promise<void>;
 
+export function StudioLoad(arg1:string):Promise<string>;
+
 export function StudioOpen(arg1:string):Promise<string>;
 
 export function StudioSetBounds(arg1:number,arg2:number,arg3:number,arg4:number):Promise<void>;

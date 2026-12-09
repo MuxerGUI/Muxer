@@ -290,6 +290,10 @@ export function StudioHide() {
   return window['go']['main']['App']['StudioHide']();
 }
 
+export function StudioLoad(arg1) {
+  return window['go']['main']['App']['StudioLoad'](arg1);
+}
+
 export function StudioOpen(arg1) {
   return window['go']['main']['App']['StudioOpen'](arg1);
 }
