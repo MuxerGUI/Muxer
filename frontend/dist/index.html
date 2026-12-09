@@ -5,7 +5,7 @@
   <meta name="viewport" content="width=device-width, initial-scale=1.0" />
   <title>Muxer</title>
   
-  <script defer src="./assets/index.7be40016.js"></script>
+  <script defer src="./assets/index.897c9e6d.js"></script>
 </head>
 <body>
   <div id="app">
@@ -837,6 +837,7 @@
             <div id="studioBusy" class="studio-busy hidden" data-i18n-live="1"></div>
           </div>
           <canvas id="studioWave" class="studio-wave"></canvas>
+          <input id="studioSeek" class="studio-seek" type="range" min="0" max="1000" value="0" />
           <div class="studio-transport">
             <button id="studioPlayBtn" class="btn btn-secondary btn-sm" data-i18n-live="1" onclick="studioTogglePlay()">播放</button>
             <span id="studioClock" class="studio-clock">00:00:00.000</span>
@@ -874,7 +875,6 @@
         <span class="sub-col-idx">#</span>
         <span>开始时间</span>
         <span>结束时间</span>
-        <span>文本</span>
         <span></span>
       </div>
       <div class="sub-table-wrap">

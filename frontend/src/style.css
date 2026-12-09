@@ -585,7 +585,7 @@ body {
 .sub-table-wrap { flex: 1; display: flex; flex-direction: column; overflow: hidden; }
 .sub-table-header {
   display: grid;
-  grid-template-columns: 42px 128px 128px 1fr 28px;
+  grid-template-columns: 28px minmax(0, 1fr) minmax(0, 1fr) 24px;
   gap: 0; padding: 4px 14px;
   background: var(--history-toolbar-bg);
   border-bottom: 1px solid var(--card-border);
@@ -598,11 +598,18 @@ body {
 .sub-table-body::-webkit-scrollbar-thumb { background: var(--input-border); border-radius: 3px; }
 .sub-row {
   display: grid;
-  grid-template-columns: 42px 128px 128px 1fr 28px;
+  grid-template-columns: 28px minmax(0, 1fr) minmax(0, 1fr) 24px;
+  grid-template-areas:
+    "idx start end del"
+    "text text text text";
   gap: 0; align-items: start;
   padding: 2px 14px;
   border-bottom: 1px solid var(--card-border);
 }
+.sub-row > .sub-col-idx { grid-area: idx; }
+.sub-row > .sub-input:first-of-type { grid-area: start; }
+.sub-row > .sub-input:last-of-type { grid-area: end; }
+.sub-row > .sub-del-btn { grid-area: del; align-self: center; }
 .sub-row:hover { background: var(--history-toolbar-bg); }
 .sub-row.studio-on { background: color-mix(in srgb, var(--tab-accent) 16%, var(--card-bg)); }
 .sub-col-idx {
@@ -618,11 +625,13 @@ body {
 .sub-input:hover { border-color: var(--input-border); background: var(--input-bg); }
 .sub-input:focus { border-color: var(--tab-accent); background: var(--input-bg); }
 .sub-textarea {
-  width: 100%; min-height: 26px; padding: 3px 5px;
+  grid-area: text;
+  width: 100%; min-height: 44px; max-height: 160px; padding: 4px 6px;
   border: 1px solid transparent; border-radius: 2px;
   background: transparent; font-family: inherit;
-  font-size: 12px; color: var(--text); outline: none;
-  resize: none; overflow: hidden; line-height: 1.5;
+  font-size: 13px; color: var(--text); outline: none;
+  resize: none; overflow-y: auto; line-height: 1.45;
+  white-space: pre-wrap; word-break: break-word;
 }
 .sub-textarea:hover { border-color: var(--input-border); background: var(--input-bg); }
 .sub-textarea:focus { border-color: var(--tab-accent); background: var(--input-bg); }
@@ -718,6 +727,14 @@ body {
   display: block;
   background: #161616;
   cursor: crosshair;
+}
+.studio-seek {
+  width: 100%;
+  height: 16px;
+  margin: 0;
+  flex-shrink: 0;
+  accent-color: var(--tab-accent);
+  background: var(--card-bg);
 }
 .studio-transport {
   display: flex;

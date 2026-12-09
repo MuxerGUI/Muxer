@@ -184,6 +184,33 @@ function setRowTimes(i, start, end) {
 function updateClock() {
   const el = document.getElementById('studioClock')
   if (el) el.textContent = fmtClock(nowTime())
+  syncSeek()
+}
+
+function syncSeek() {
+  const el = document.getElementById('studioSeek')
+  if (!el || el.dataset.drag === '1') return
+  const dur = mediaDuration()
+  if (!(dur > 0)) {
+    el.value = '0'
+    return
+  }
+  el.value = String(Math.round(nowTime() / dur * 1000))
+}
+
+function bindSeek() {
+  const el = document.getElementById('studioSeek')
+  if (!el || el.dataset.bound === '1') return
+  el.dataset.bound = '1'
+  const jump = () => {
+    const dur = mediaDuration()
+    if (!(dur > 0)) return
+    seek(Number(el.value) / 1000 * dur)
+  }
+  el.addEventListener('pointerdown', () => { el.dataset.drag = '1' })
+  el.addEventListener('pointerup', () => { delete el.dataset.drag; jump() })
+  el.addEventListener('change', () => { delete el.dataset.drag; jump() })
+  el.addEventListener('input', jump)
 }
 
 function syncPlayLabel() {
@@ -379,13 +406,13 @@ function kick() {
   if (v && !v.paused) raf = requestAnimationFrame(step)
 }
 
-function seek(t) {
+function seek(t, exact) {
   const dur = mediaDuration()
   let x = Math.max(0, t)
   if (dur > 0) x = Math.min(x, Math.max(0, dur - 0.001))
   if (extPlay) {
     extTime = x
-    StudioCmd('seek', x)
+    StudioCmd(exact ? 'seekexact' : 'seek', x)
     updateClock()
     drawWave()
     paintCue()
@@ -434,8 +461,7 @@ function clearPending() {
 function applyStart(sec) {
   clearPending()
   if (sel < 0 || !rowEls()[sel]) {
-    window.addSubtitleRow()
-    sel = rowEls().length - 1
+    sel = window.addSubtitleRow()
   }
   const row = rowEls()[sel]
   const cur = readTimes(sel)
@@ -450,8 +476,7 @@ function applyStart(sec) {
 function applyEnd(sec) {
   clearPending()
   if (sel < 0 || !rowEls()[sel]) {
-    window.addSubtitleRow()
-    sel = rowEls().length - 1
+    sel = window.addSubtitleRow()
     const start = Math.max(0, sec - guessDur(''))
     setRowTimes(sel, start, Math.max(sec, start + 0.2))
     paintCue(true)
@@ -471,7 +496,15 @@ function selectRow(i, opts) {
   const list = rowEls()
   sel = i >= 0 && i < list.length ? i : -1
   list.forEach((r, idx) => r.classList.toggle('studio-on', idx === sel))
-  if (opts && opts.seek && sel >= 0) seek(readTimes(sel).start)
+  if (opts && opts.seek && sel >= 0) {
+    seek(readTimes(sel).start, !!opts.play)
+    if (opts.play && extPlay) {
+      playStopAt = null
+      extPaused = false
+      StudioCmd('play', 0)
+      syncPlayLabel()
+    }
+  }
   if (opts && opts.scroll && sel >= 0) list[sel].scrollIntoView({ block: 'nearest' })
   paintCue(true)
   drawWave()
@@ -754,8 +787,11 @@ function commitPending() {
     drawWave()
     return
   }
-  window.addSubtitleRow()
-  const i = rowEls().length - 1
+  let at = rowEls().length
+  for (let n = 0; n < at; n++) {
+    if (readTimes(n).start > a + 0.001) { at = n; break }
+  }
+  const i = window.addSubtitleRow(at)
   setRowTimes(i, a, b)
   sel = i
   const ta = rowEls()[i]?.querySelector('.sub-textarea')
@@ -800,6 +836,7 @@ function typingTarget(el) {
 export function initStudio() {
   if (booted) return
   booted = true
+  bindSeek()
   const v = vid()
   const canvas = document.getElementById('studioWave')
   const cues = document.getElementById('studioCues')
@@ -942,19 +979,47 @@ export function initStudio() {
       const row = e.target.closest('.sub-row')
       if (!row || !table.contains(row)) return
       const i = Number(row.dataset.i)
-      selectRow(i, { seek: i !== sel, scroll: false })
+      selectRow(i, { seek: true, play: true, scroll: false })
+    })
+    table.addEventListener('focusin', (e) => {
+      const row = e.target.closest?.('.sub-row')
+      if (!row || !table.contains(row)) return
+      const i = Number(row.dataset.i)
+      if (i !== sel) selectRow(i, { scroll: false })
     })
     table.addEventListener('input', () => {
       dropBars()
       paintCue(true)
       drawWave()
+      pushCues()
     })
   }
   document.addEventListener('keydown', (e) => {
     if (!tabOn() || e.repeat) return
+    if ((e.ctrlKey || e.metaKey) && !e.altKey && !e.shiftKey && (e.key === 's' || e.key === 'S')) {
+      e.preventDefault()
+      window.saveSubtitle()
+      return
+    }
     if (e.key === 'Escape') {
       clearPending()
       drawWave()
+      return
+    }
+    if (e.key === 'Tab' && e.target?.classList?.contains('sub-textarea')) {
+      e.preventDefault()
+      const row = e.target.closest('.sub-row')
+      const rows = rowEls()
+      const i = row ? Number(row.dataset.i) : -1
+      if (e.shiftKey) {
+        if (i > 0) rows[i - 1]?.querySelector('.sub-textarea')?.focus()
+        return
+      }
+      if (i >= 0 && i < rows.length - 1) {
+        rows[i + 1].querySelector('.sub-textarea')?.focus()
+        return
+      }
+      window.addSubtitleRow(i + 1)
       return
     }
     if (typingTarget(e.target) || (e.target && e.target.closest && e.target.closest('button'))) return
@@ -988,6 +1053,9 @@ export function initStudio() {
     const stage = document.getElementById('studioStage')
     if (stage) ro.observe(stage)
   }
+  EventsOn('studio:error', (msg) => {
+    toastMsg(tf('播放器启动失败: %s', msg || '无法播放'), 'warn')
+  })
   EventsOn('studio:tick', onPlayerTick)
   EventsOn('studio:peaks', (data) => {
     if (!data) return
@@ -1028,6 +1096,11 @@ export function initStudio() {
     syncStatus()
     studioRefresh()
   }
+  window.studioInsertIndex = () => {
+    const n = rowEls().length
+    if (sel >= 0 && sel < n) return sel + 1
+    return n
+  }
   window.studioOnAdded = (i) => {
     sel = i
     studioRefresh()
@@ -1062,14 +1135,9 @@ export function initStudio() {
   window.studioTogglePlay = () => {
     if (extPlay) {
       playStopAt = null
-      if (extPaused) {
-        StudioCmd('play', 0)
-        extPaused = false
-      } else {
-        StudioCmd('pause', 0)
-        extPaused = true
-      }
+      extPaused = !extPaused
       syncPlayLabel()
+      StudioCmd('toggle', 0)
       return
     }
     const video = vid()

@@ -20,6 +20,8 @@ import (
 	"time"
 	"unsafe"
 
+	"golang.org/x/sys/windows"
+
 	_ "embed"
 )
 
@@ -36,9 +38,17 @@ var (
 	procSetWindowPos   = user32.NewProc("SetWindowPos")
 	procShowWindow     = user32.NewProc("ShowWindow")
 	procGetForeground  = user32.NewProc("GetForegroundWindow")
+	procGetWindow      = user32.NewProc("GetWindowThreadProcessId")
 	procGetMessage     = user32.NewProc("GetMessageW")
 	procTranslate      = user32.NewProc("TranslateMessage")
 	procDispatch       = user32.NewProc("DispatchMessageW")
+	procEnumWindows    = user32.NewProc("EnumWindows")
+	procThreadPID      = user32.NewProc("GetWindowThreadProcessId")
+	procIsVisible      = user32.NewProc("IsWindowVisible")
+	procGetRect        = user32.NewProc("GetWindowRect")
+	procStyle          = user32.NewProc("GetWindowLongPtrW")
+	procSetLong        = user32.NewProc("SetWindowLongPtrW")
+	enumWindowCB       uintptr
 	studioHostCB       uintptr
 	studioHost         uintptr
 	studioHostOnce     sync.Once
@@ -138,16 +148,89 @@ func findMuxerWindow() uintptr {
 }
 
 func hideStudioHost() {
-	if studioHost == 0 {
+	player.mu.Lock()
+	hwnd := player.hwnd
+	player.mu.Unlock()
+	if hwnd == 0 {
+		hwnd = studioHost
+	}
+	if hwnd == 0 {
 		return
 	}
-	procShowWindow.Call(studioHost, 0)
+	procShowWindow.Call(hwnd, 0)
+}
+
+type winRect struct {
+	L, T, R, B int32
+}
+
+type enumLook struct {
+	pid  uint32
+	hwnd uintptr
+	area int32
+}
+
+var look enumLook
+
+func onEnumWindow(hwnd, _ uintptr) uintptr {
+	var pid uint32
+	procThreadPID.Call(hwnd, uintptr(unsafe.Pointer(&pid)))
+	if pid != look.pid {
+		return 1
+	}
+	style, _, _ := procStyle.Call(hwnd, ^uintptr(15))
+	if style&0x40000000 != 0 {
+		return 1
+	}
+	vis, _, _ := procIsVisible.Call(hwnd)
+	if vis == 0 {
+		return 1
+	}
+	var r winRect
+	procGetRect.Call(hwnd, uintptr(unsafe.Pointer(&r)))
+	area := (r.R - r.L) * (r.B - r.T)
+	if area > look.area {
+		look.area = area
+		look.hwnd = hwnd
+	}
+	return 1
+}
+
+func windowByPID(pid int) uintptr {
+	if pid <= 0 {
+		return 0
+	}
+	if enumWindowCB == 0 {
+		enumWindowCB = syscall.NewCallback(onEnumWindow)
+	}
+	look = enumLook{pid: uint32(pid)}
+	procEnumWindows.Call(enumWindowCB, 0)
+	return look.hwnd
+}
+
+func ownWindow(hwnd, owner uintptr) {
+	if hwnd == 0 || owner == 0 {
+		return
+	}
+	procSetLong.Call(hwnd, ^uintptr(7), owner)
 }
 
 func placeStudioHost(x, y, w, h int) {
-	host := ensureStudioHost()
+	player.mu.Lock()
+	host := player.hwnd
+	player.mu.Unlock()
 	if host == 0 {
-		return
+		studioMu.Lock()
+		pid := studioPlayerPID
+		studioMu.Unlock()
+		host = windowByPID(pid)
+		if host == 0 {
+			return
+		}
+		ownWindow(host, findMuxerWindow())
+		player.mu.Lock()
+		player.hwnd = host
+		player.mu.Unlock()
 	}
 	owner := findMuxerWindow()
 	pt := screenPoint{}
@@ -157,7 +240,7 @@ func placeStudioHost(x, y, w, h int) {
 	fg, _, _ := procGetForeground.Call()
 	insert := owner
 	flags := uintptr(0x0010 | 0x0040 | 0x0200)
-	if fg == owner || fg == host {
+	if owner == 0 || fg == owner || fg == host {
 		insert = 0
 		flags = 0x0010 | 0x0040
 	}
@@ -204,7 +287,6 @@ type studioPlayer struct {
 	mu       sync.Mutex
 	app      *App
 	cmd      *exec.Cmd
-	rw       *os.File
 	cues     []StudioCue
 	resX     int
 	resY     int
@@ -215,10 +297,113 @@ type studioPlayer struct {
 	paused   bool
 	full     bool
 	watch    bool
+	hwnd     uintptr
+	rw       *mpvPipe
 	dur      float64
 	lastTick time.Time
 	pending  bool
 	writeMu  sync.Mutex
+}
+
+type mpvPipe struct {
+	h      windows.Handle
+	closed atomic.Bool
+}
+
+func dialMPVPipe(name string) (*mpvPipe, error) {
+	p, err := windows.UTF16PtrFromString(name)
+	if err != nil {
+		return nil, err
+	}
+	h, err := windows.CreateFile(p, windows.GENERIC_READ|windows.GENERIC_WRITE, 0, nil, windows.OPEN_EXISTING, windows.FILE_FLAG_OVERLAPPED, 0)
+	if err != nil {
+		return nil, err
+	}
+	return &mpvPipe{h: h}, nil
+}
+
+func (p *mpvPipe) Close() error {
+	if p == nil || p.closed.Swap(true) {
+		return nil
+	}
+	windows.CancelIoEx(p.h, nil)
+	return windows.CloseHandle(p.h)
+}
+
+func (p *mpvPipe) Write(b []byte) error {
+	if p == nil || p.closed.Load() {
+		return io.ErrClosedPipe
+	}
+	if len(b) == 0 {
+		return nil
+	}
+	ev, err := windows.CreateEvent(nil, 1, 0, nil)
+	if err != nil {
+		return err
+	}
+	defer windows.CloseHandle(ev)
+	ov := &windows.Overlapped{HEvent: ev}
+	var n uint32
+	err = windows.WriteFile(p.h, b, &n, ov)
+	if err == windows.ERROR_IO_PENDING {
+		st, werr := windows.WaitForSingleObject(ev, 3000)
+		if werr != nil || st != windows.WAIT_OBJECT_0 {
+			windows.CancelIoEx(p.h, ov)
+			windows.WaitForSingleObject(ev, 1000)
+			if werr != nil {
+				return werr
+			}
+			return io.ErrClosedPipe
+		}
+		err = windows.GetOverlappedResult(p.h, ov, &n, false)
+	}
+	if err != nil {
+		return err
+	}
+	if n == 0 || int(n) > len(b) {
+		return io.ErrShortWrite
+	}
+	if int(n) < len(b) {
+		return p.Write(b[n:])
+	}
+	return nil
+}
+
+func (p *mpvPipe) Read(b []byte) (int, error) {
+	if p == nil || p.closed.Load() {
+		return 0, io.EOF
+	}
+	if len(b) == 0 {
+		return 0, nil
+	}
+	ev, err := windows.CreateEvent(nil, 1, 0, nil)
+	if err != nil {
+		return 0, err
+	}
+	defer windows.CloseHandle(ev)
+	ov := &windows.Overlapped{HEvent: ev}
+	var n uint32
+	err = windows.ReadFile(p.h, b, &n, ov)
+	if err == windows.ERROR_IO_PENDING {
+		_, werr := windows.WaitForSingleObject(ev, windows.INFINITE)
+		if werr != nil {
+			return 0, werr
+		}
+		err = windows.GetOverlappedResult(p.h, ov, &n, false)
+	}
+	if err == windows.ERROR_BROKEN_PIPE || err == windows.ERROR_OPERATION_ABORTED || err == windows.ERROR_PIPE_NOT_CONNECTED || err == windows.ERROR_NO_DATA {
+		if n > 0 {
+			return int(n), nil
+		}
+		return 0, io.EOF
+	}
+	if err != nil {
+		return int(n), err
+	}
+	if n == 0 {
+		return 0, io.EOF
+	}
+	return int(n), nil
 }
 
 var player studioPlayer
@@ -268,6 +453,8 @@ func (a *App) StudioCmd(action string, sec float64) {
 		player.cmdSend("cycle", "pause")
 	case "seek":
 		player.cmdSend("seek", sec, "absolute")
+	case "seekexact":
+		player.cmdSend("seek", sec, "absolute+exact")
 	case "fullscreen":
 		player.mu.Lock()
 		player.full = !player.full
@@ -304,14 +491,31 @@ func (a *App) StudioSetBounds(x, y, w, h int) {
 		return
 	}
 	if w < 20 || h < 20 {
-		hideStudioHost()
+		a.StudioHide()
 		return
 	}
 	placeStudioHost(x, y, w, h)
 }
 
+func studioForeground() bool {
+	fg, _, _ := procGetForeground.Call()
+	if fg == 0 {
+		return false
+	}
+	var pid uint32
+	procGetWindow.Call(fg, uintptr(unsafe.Pointer(&pid)))
+	if int(pid) == os.Getpid() {
+		return true
+	}
+	studioMu.Lock()
+	playerPID := studioPlayerPID
+	studioMu.Unlock()
+	return playerPID > 0 && int(pid) == playerPID
+}
+
 func (a *App) StudioHide() {
-	hideStudioHost()
+	player.cmdSend("set_property", "ontop", false)
+	player.cmdSend("set_property", "window-minimized", true)
 }
 
 func (a *App) StudioWatch(on bool) {
@@ -345,10 +549,6 @@ func (p *studioPlayer) ensure(a *App) error {
 	if mpv == "" {
 		return fmt.Errorf("未找到播放器")
 	}
-	host := ensureStudioHost()
-	if host == 0 {
-		return fmt.Errorf("播放器窗口创建失败")
-	}
 	luaPath := filepath.Join(os.TempDir(), "muxer-studio.lua")
 	if err := os.WriteFile(luaPath, studioLua, 0644); err != nil {
 		return err
@@ -356,23 +556,25 @@ func (p *studioPlayer) ensure(a *App) error {
 	assPath := filepath.Join(os.TempDir(), "muxer-studio-view.ass")
 	pipe := fmt.Sprintf(`\\.\pipe\muxer-studio-%d`, time.Now().UnixNano())
 	args := []string{
-		"--wid=" + strconv.FormatUint(uint64(host), 10),
 		"--input-ipc-server=" + pipe,
 		"--script=" + luaPath,
 		"--idle=yes",
+		"--force-window=yes",
 		"--keepaspect=yes",
-		"--vo=gpu",
-		"--gpu-context=d3d11",
-		"--hwdec=auto-copy",
+		"--title=MuxerPlayer",
+		"--window-dragging=no",
+		"--hwdec=auto",
 		"--script-opts=osc-visibility=never",
 		"--osd-level=1",
+		"--sid=no",
+		"--secondary-sid=no",
+		"--sub-auto=no",
 		"--no-border",
 		"--no-terminal",
 		"--cursor-autohide=no",
 	}
 	cmd := exec.Command(mpv, args...)
 	cmd.Dir = filepath.Dir(mpv)
-	hideWindow(cmd)
 	stderr, _ := cmd.StderrPipe()
 	if err := cmd.Start(); err != nil {
 		return err
@@ -384,11 +586,11 @@ func (p *studioPlayer) ensure(a *App) error {
 		io.Copy(io.Discard, stderr)
 		errBuf <- strings.TrimSpace(string(b))
 	}()
-	var rw *os.File
+	var rw *mpvPipe
 	var openErr error
 	deadline := time.Now().Add(3 * time.Second)
 	for time.Now().Before(deadline) {
-		rw, openErr = os.OpenFile(pipe, os.O_RDWR, 0)
+		rw, openErr = dialMPVPipe(pipe)
 		if openErr == nil {
 			break
 		}
@@ -406,9 +608,24 @@ func (p *studioPlayer) ensure(a *App) error {
 		}
 		return fmt.Errorf("%s", tail)
 	}
+	hwnd := uintptr(0)
+	found := time.Now().Add(3 * time.Second)
+	for time.Now().Before(found) {
+		hwnd = windowByPID(cmd.Process.Pid)
+		if hwnd != 0 {
+			break
+		}
+		time.Sleep(40 * time.Millisecond)
+	}
+	if hwnd == 0 {
+		killStudioPlayer()
+		return fmt.Errorf("播放器窗口创建失败")
+	}
+	ownWindow(hwnd, findMuxerWindow())
 	p.mu.Lock()
 	p.cmd = cmd
 	p.rw = rw
+	p.hwnd = hwnd
 	p.assPath = assPath
 	p.subReady = false
 	p.paused = true
@@ -426,9 +643,14 @@ func (p *studioPlayer) ensure(a *App) error {
 func (p *studioPlayer) shutdown() {
 	p.mu.Lock()
 	rw := p.rw
+	hwnd := p.hwnd
 	p.rw = nil
 	p.cmd = nil
+	p.hwnd = 0
 	p.mu.Unlock()
+	if hwnd != 0 {
+		procShowWindow.Call(hwnd, 0)
+	}
 	if rw != nil {
 		rw.Close()
 	}
@@ -448,7 +670,7 @@ func (p *studioPlayer) cmdSend(args ...any) {
 	}
 	b = append(b, '\n')
 	p.writeMu.Lock()
-	_, _ = rw.Write(b)
+	rw.Write(b)
 	p.writeMu.Unlock()
 }
 
@@ -489,7 +711,6 @@ func (p *studioPlayer) onMessage(msg map[string]any) {
 				return
 			}
 			p.mu.Lock()
-			paused := p.paused
 			dur := p.dur
 			now := time.Now()
 			if now.Sub(p.lastTick) < 80*time.Millisecond {
@@ -498,7 +719,7 @@ func (p *studioPlayer) onMessage(msg map[string]any) {
 			}
 			p.lastTick = now
 			p.mu.Unlock()
-			app.emit("studio:tick", map[string]any{"t": t, "dur": dur, "paused": paused})
+			app.emit("studio:tick", map[string]any{"t": t, "dur": dur})
 		case "duration":
 			if d, ok := msg["data"].(float64); ok && d > 0 {
 				p.mu.Lock()
@@ -545,6 +766,15 @@ func (p *studioPlayer) onMessage(msg map[string]any) {
 			} else if !watch {
 				atomic.StoreInt32(&studioActivate, 0)
 			}
+		}
+	case "end-file":
+		reason, _ := msg["reason"].(string)
+		if app != nil && reason != "" && reason != "eof" && reason != "stop" && reason != "quit" && reason != "redirect" {
+			ferr, _ := msg["file_error"].(string)
+			if ferr == "" {
+				ferr = reason
+			}
+			app.emit("studio:error", ferr)
 		}
 	case "file-loaded":
 		p.mu.Lock()

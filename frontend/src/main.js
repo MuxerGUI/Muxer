@@ -2088,8 +2088,11 @@ function padAssParts(parts) {
 }
 
 function autoResizeTa(ta) {
+  const max = 160
   ta.style.height = 'auto'
-  ta.style.height = ta.scrollHeight + 'px'
+  const next = Math.min(max, Math.max(44, ta.scrollHeight))
+  ta.style.height = next + 'px'
+  ta.style.overflowY = ta.scrollHeight > max ? 'auto' : 'hidden'
 }
 
 function collectEntries() {
@@ -2127,6 +2130,7 @@ window.saveSubtitle = async function () {
   }
   const ok = await SaveSubtitle(path, path, entries)
   toast(ok ? '字幕已保存' : '保存失败', ok ? 'ok' : 'warn')
+  if (ok) window.studioRefresh?.()
   if (ok && !_assFilePath && (entries[0].format === 'ass' || entries[0].format === 'ssa')) {
     const styles = await ReadASSStyles(path)
     assOnFileLoaded(path, styles || [])
@@ -2149,6 +2153,7 @@ window.saveSubtitleAs = async function () {
     document.getElementById('subEditFile').value = outPath
   }
   toast(ok ? t('字幕已另存为') + ': ' + outPath.split(/[/\\]/).pop() : t('保存失败'), ok ? 'ok' : 'warn')
+  if (ok) window.studioRefresh?.()
   if (ok && !_assFilePath && (fmt === 'ass' || fmt === 'ssa')) {
     const styles = await ReadASSStyles(outPath)
     assOnFileLoaded(outPath, styles || [])
@@ -2167,17 +2172,21 @@ function setSubStats(cnt, format) {
   el.textContent = fmt ? tf('共 %s 条字幕 · 格式: %s', n, fmt) : tf('共 %s 条字幕', n)
 }
 
-window.deleteSubRow = function (btn) {
-  const row = btn.closest('.sub-row')
-  const i   = parseInt(row.dataset.i, 10)
-  _subMeta.splice(i, 1)
-  row.remove()
+function renumberSubRows() {
   document.getElementById('subTableBody')
     .querySelectorAll('.sub-row')
     .forEach((r, idx) => {
       r.dataset.i = idx
       r.querySelector('.sub-col-idx').textContent = idx + 1
     })
+}
+
+window.deleteSubRow = function (btn) {
+  const row = btn.closest('.sub-row')
+  const i   = parseInt(row.dataset.i, 10)
+  _subMeta.splice(i, 1)
+  row.remove()
+  renumberSubRows()
   const cnt = document.getElementById('subTableBody').querySelectorAll('.sub-row').length
   setSubStats(cnt)
   window.studioOnDeleted?.(i)
@@ -2563,35 +2572,38 @@ window.generateThumbs = async function () {
   await runJob('生成缩略图', () => GenerateThumbnailGrid(f, outputDir, cols, rows))
 }
 
-window.addSubtitleRow = function () {
+window.addSubtitleRow = function (at) {
   const body = document.getElementById('subTableBody')
-  const rows = body.querySelectorAll('.sub-row')
-  const idx  = rows.length
-  let defStart = '00:00:00,000'
-  if (rows.length > 0) {
-    const lastEnd = rows[rows.length - 1].querySelectorAll('.sub-input')[1].value
-    defStart = lastEnd
-  }
-  const format = _subMeta.length > 0 ? _subMeta[0].format : (window._newSubFormat || 'srt')
-  const defEnd = defStart
+  const rows = [...body.querySelectorAll('.sub-row')]
+  let idx = rows.length
+  if (Number.isInteger(at)) idx = at
+  else if (typeof window.studioInsertIndex === 'function') idx = window.studioInsertIndex()
+  if (!Number.isInteger(idx) || idx < 0 || idx > rows.length) idx = rows.length
+  const near = _subMeta[idx] || _subMeta[idx - 1]
+  const format = near ? near.format : (window._newSubFormat || 'srt')
+  let defStart = (format === 'ass' || format === 'ssa') ? '0:00:00.00' : '00:00:00,000'
+  if (idx > 0) defStart = rows[idx - 1].querySelectorAll('.sub-input')[1].value
   const assParts = (format === 'ass' || format === 'ssa') ? ['0', 'Default', '', '0', '0', '0', ''] : []
-
   const row = document.createElement('div')
   row.className = 'sub-row'
   row.dataset.i = idx
   row.innerHTML = `
     <span class="sub-col-idx">${idx + 1}</span>
     <input  class="sub-input"    type="text" value="${escapeHtml(defStart)}" placeholder="start" />
-    <input  class="sub-input"    type="text" value="${escapeHtml(defEnd)}"   placeholder="end"   />
+    <input  class="sub-input"    type="text" value="${escapeHtml(defStart)}" placeholder="end"   />
     <textarea class="sub-textarea" rows="1"></textarea>
     <button class="sub-del-btn" onclick="deleteSubRow(this)" title="删除">✕</button>`
   const ta = row.querySelector('.sub-textarea')
   ta.addEventListener('input', () => autoResizeTa(ta))
-  body.appendChild(row)
-  _subMeta.push({ format, assParts })
+  if (idx < rows.length) body.insertBefore(row, rows[idx])
+  else body.appendChild(row)
+  _subMeta.splice(idx, 0, { format, assParts })
+  renumberSubRows()
+  setSubStats(rows.length + 1)
   ta.focus()
-  body.scrollTop = body.scrollHeight
+  row.scrollIntoView({ block: 'nearest' })
   window.studioOnAdded?.(idx)
+  return idx
 }
 
 
