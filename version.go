@@ -8,8 +8,8 @@ import (
 )
 
 var (
-	AppVersion = "1.6.82"
-	BuildTime  = "2026年11月6日"
+	AppVersion = "1.6.85"
+	BuildTime  = "2026年12月9日"
 )
 
 type AppInfo struct {

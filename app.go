@@ -1842,22 +1842,29 @@ func (a *App) buildHardsubCmd(videoFile, subtitleFile, outputPath string, opts P
 		if subEmbedded {
 			subRef = "[0:s:0]"
 		}
+		videoRef := "[0:v]"
 		subPrep := ""
 		if hdrPass {
 			if lut := hdrSubLUTPath(plan.transfer); lut != "" {
-				subPrep = subRef + "lut3d=file='" + escapeFFmpegPath(lut) + "'[_subhdr];"
+				src := videoRef
+				if pre != "" {
+					src = videoRef + pre + "[_pre];[_pre]"
+					pre = ""
+				}
+				subPrep = src + "split[_vsrc][_vblank];[_vblank]format=rgba,colorchannelmixer=aa=0[_clear];[_clear]" + subRef + "overlay[_placed];[_placed]lut3d=file='" + escapeFFmpegPath(lut) + "'[_subhdr];"
 				subRef = "[_subhdr]"
+				videoRef = "[_vsrc]"
 			}
 		}
 		switch {
 		case pre != "" && post != "":
-			filterComplex = fmt.Sprintf("%s[0:v]%s[_pre];[_pre]%s%s[_ovr];[_ovr]%s[%s]", subPrep, pre, subRef, subOverlay, post, baseLabel)
+			filterComplex = fmt.Sprintf("%s%s%s[_pre];[_pre]%s%s[_ovr];[_ovr]%s[%s]", subPrep, videoRef, pre, subRef, subOverlay, post, baseLabel)
 		case pre != "":
-			filterComplex = fmt.Sprintf("%s[0:v]%s[_pre];[_pre]%s%s[%s]", subPrep, pre, subRef, subOverlay, baseLabel)
+			filterComplex = fmt.Sprintf("%s%s%s[_pre];[_pre]%s%s[%s]", subPrep, videoRef, pre, subRef, subOverlay, baseLabel)
 		case post != "":
-			filterComplex = fmt.Sprintf("%s[0:v]%s%s[_ovr];[_ovr]%s[%s]", subPrep, subRef, subOverlay, post, baseLabel)
+			filterComplex = fmt.Sprintf("%s%s%s%s[_ovr];[_ovr]%s[%s]", subPrep, videoRef, subRef, subOverlay, post, baseLabel)
 		default:
-			filterComplex = fmt.Sprintf("%s[0:v]%s%s[%s]", subPrep, subRef, subOverlay, baseLabel)
+			filterComplex = fmt.Sprintf("%s%s%s%s[%s]", subPrep, videoRef, subRef, subOverlay, baseLabel)
 		}
 	} else {
 		allParts := append(preSubParts, subFilter)
