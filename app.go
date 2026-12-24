@@ -2633,19 +2633,102 @@ func entriesAreBilingual(entries []SubtitleEntry) bool {
 	return total > 0 && bi*100/total >= 25
 }
 
-func probeTrackBilingual(videoFile string, streamIndex int) bool {
+func probeTrackEntries(videoFile string, streamIndex int) []SubtitleEntry {
 	cmd := exec.Command("ffmpeg", "-v", "quiet", "-i", videoFile,
 		"-map", fmt.Sprintf("0:%d", streamIndex), "-c:s", "srt", "-f", "srt", "-t", "300", "pipe:1")
 	hideWindow(cmd)
 	out, err := cmd.Output()
 	if err != nil || len(out) == 0 {
-		return false
+		return nil
 	}
 	entries := parseSRTEntries(decodeTextFile(out))
 	if len(entries) > 120 {
 		entries = entries[:120]
 	}
-	return entriesAreBilingual(entries)
+	return entries
+}
+
+func probeTrackBilingual(videoFile string, streamIndex int) bool {
+	return entriesAreBilingual(probeTrackEntries(videoFile, streamIndex))
+}
+
+func trackKindFromEntries(entries []SubtitleEntry) string {
+	if entriesAreBilingual(entries) {
+		return "bi"
+	}
+	zh, en := 0, 0
+	for _, e := range entries {
+		for _, line := range splitRawSubtitleLines(e.Text) {
+			t := strings.TrimSpace(stripAllTags(line))
+			if t == "" {
+				continue
+			}
+			if looksForeignSubtitle(t) {
+				en++
+			} else if containsCJK(t) {
+				zh++
+			}
+		}
+	}
+	if zh > 0 && en > 0 {
+		return "bi"
+	}
+	if en > 0 {
+		return "en"
+	}
+	if zh > 0 {
+		return "zh"
+	}
+	return ""
+}
+
+func probeTrackKind(videoFile string, streamIndex int) string {
+	return trackKindFromEntries(probeTrackEntries(videoFile, streamIndex))
+}
+
+func classifyLooseSubTracks(videoFile string, all []subTrack, simp, eng *[]subTrack) {
+	for _, track := range all {
+		if !isTextSubCodec(track.codec) {
+			continue
+		}
+		if isSimplifiedChinese(track.lang, track.title) || isTraditionalChinese(track.lang, track.title) || isEnglish(track.lang, track.title) {
+			continue
+		}
+		switch probeTrackKind(videoFile, track.streamIndex) {
+		case "en":
+			*eng = append(*eng, track)
+		case "zh", "bi":
+			*simp = append(*simp, track)
+		}
+	}
+}
+
+func rehomeEnglishTracks(videoFile string, zh, eng *[]subTrack) {
+	kept := make([]subTrack, 0, len(*zh))
+	for _, track := range *zh {
+		if isTextSubCodec(track.codec) && probeTrackKind(videoFile, track.streamIndex) == "en" {
+			*eng = append(*eng, track)
+			continue
+		}
+		kept = append(kept, track)
+	}
+	*zh = kept
+}
+
+func rehomeChineseTracks(videoFile string, eng, simp *[]subTrack) {
+	kept := make([]subTrack, 0, len(*eng))
+	for _, track := range *eng {
+		kind := ""
+		if isTextSubCodec(track.codec) {
+			kind = probeTrackKind(videoFile, track.streamIndex)
+		}
+		if kind == "zh" || kind == "bi" {
+			*simp = append(*simp, track)
+			continue
+		}
+		kept = append(kept, track)
+	}
+	*eng = kept
 }
 
 type trackProber struct {
@@ -2746,6 +2829,11 @@ func (a *App) extractOneSubtitle(videoFile, saveDir string) bool {
 		a.log("warn", "该视频没有内嵌字幕轨")
 		return false
 	}
+
+	classifyLooseSubTracks(videoFile, allTracks, &simpTracks, &engTracks)
+	rehomeEnglishTracks(videoFile, &simpTracks, &engTracks)
+	rehomeEnglishTracks(videoFile, &tradTracks, &engTracks)
+	rehomeChineseTracks(videoFile, &engTracks, &simpTracks)
 
 	simplified := firstTextSubTrack(simpTracks)
 	traditional := firstTextSubTrack(tradTracks)
@@ -5130,6 +5218,88 @@ func extractEpisodeTag(name string) (cleaned, epTag string) {
 		return
 	}
 	return name, ""
+}
+
+func latinSuggestName(video, episode string) string {
+	base := filepath.Base(video)
+	stem := strings.TrimSuffix(base, filepath.Ext(base))
+	cleaned, epTag := extractEpisodeTag(stem)
+	ep := strings.TrimSpace(episode)
+	if ep != "" && (epTag == "" || strings.Contains(strings.ToUpper(ep), "S") || !strings.Contains(strings.ToUpper(epTag), "S")) {
+		epTag = ep
+	}
+	cleaned = reBracketGroup.ReplaceAllString(cleaned, " ")
+	cleaned = reReleaseTag.ReplaceAllString(cleaned, " ")
+	var b strings.Builder
+	for _, r := range cleaned {
+		if isCJKRune(r) || unicode.Is(unicode.Hiragana, r) || unicode.Is(unicode.Katakana, r) || unicode.Is(unicode.Hangul, r) {
+			b.WriteByte(' ')
+			continue
+		}
+		b.WriteRune(r)
+	}
+	s := b.String()
+	s = reSpaceRun.ReplaceAllString(s, ".")
+	s = reDotRun.ReplaceAllString(s, ".")
+	s = strings.Trim(s, ".-_ ")
+	s = stripSuggestNoise(s)
+	year := filenameYear(stem)
+	if year != "" && !strings.Contains(s, year) {
+		if s == "" {
+			s = year
+		} else {
+			s += "." + year
+		}
+	}
+	if s == "" {
+		if epTag != "" {
+			return epTag
+		}
+		return stem
+	}
+	if epTag != "" {
+		return s + " " + epTag
+	}
+	return s
+}
+
+func filenameYear(s string) string {
+	for i := 0; i+4 <= len(s); i++ {
+		if i > 0 && s[i-1] >= '0' && s[i-1] <= '9' {
+			continue
+		}
+		y := s[i : i+4]
+		if y[0] != '1' && y[0] != '2' {
+			continue
+		}
+		if y[0] == '1' && y[1] != '9' {
+			continue
+		}
+		if y[0] == '2' && y[1] != '0' {
+			continue
+		}
+		if y[2] < '0' || y[2] > '9' || y[3] < '0' || y[3] > '9' {
+			continue
+		}
+		if i+4 < len(s) && s[i+4] >= '0' && s[i+4] <= '9' {
+			continue
+		}
+		return y
+	}
+	return ""
+}
+
+func stripSuggestNoise(s string) string {
+	parts := strings.Split(s, ".")
+	kept := make([]string, 0, len(parts))
+	for _, p := range parts {
+		switch strings.ToLower(p) {
+		case "", "1080p", "720p", "2160p", "480p", "4k", "uhd", "hdr", "web", "webdl", "webrip", "bluray", "hdtv", "x264", "x265", "h264", "h265", "hevc", "aac", "flac", "dts":
+			continue
+		}
+		kept = append(kept, p)
+	}
+	return strings.Join(kept, ".")
 }
 
 func cleanFilename(name string) string {
@@ -8028,7 +8198,7 @@ func (a *App) fixSubtitleWithAISingle(inputFile, outputDir string) bool {
 		if len(units[i].frags) == 0 {
 			continue
 		}
-		text := renderFixUnit(units[i])
+		text := layoutFixedSubtitle(renderFixUnit(units[i]), units[i].joiner)
 		if strings.TrimSpace(stripAllTags(text)) == "" {
 			continue
 		}
@@ -9170,15 +9340,12 @@ func (a *App) AnalyzeFilenames(inputDir string) *FilenameAnalysisResult {
 		promptSB.WriteString(fmt.Sprintf("  %s → %s\n", v, s))
 	}
 
-	systemPrompt := "你是" + brandActor() + "的视频文件名解析专家。请分析用户给出的视频和字幕文件名列表，完成以下任务：\n" +
-		"1. 识别每个视频文件对应的字幕文件（按集数、文件名相似度匹配）\n" +
-		"2. 提取集数信息（如 S01E02、第1集、[01]、EP01 等各种格式，统一转换为 E01 格式，单集/电影留空）\n" +
-		"3. 给出规范化的建议输出文件名（去掉发布组、画质标签等冗余信息，保留剧名+集数）\n" +
-		"   - 若文件名**只有集数没有剧名**（如 E01.mp4 / 01.mp4 / [01].mkv / 第1集.mp4），suggestName 直接用集数标签本身（如 \"E01\"），**严禁**使用 \"unknown\" / \"未知\" / \"untitled\" 等占位词\n" +
-		"   - 若文件名是哈希/数字 ID 等无意义字符串（如 581260369_1、abc123），且无法识别集数，suggestName 保持原文件名（去扩展名）不变，**不要**输出 unknown\n" +
-		"4. 判断是否存在命名问题（如文件名不规范、无法匹配字幕、集数重复等）\n\n" +
-		"返回格式：严格返回 JSON 对象，格式如下，不要有任何解释或 markdown：\n" +
-		"{\"items\":[{\"videoFile\":\"原视频文件名\",\"subFile\":\"匹配的字幕文件名或空字符串\",\"episode\":\"E01或空\",\"suggestName\":\"建议输出名不含扩展名\",\"confidence\":\"high/medium/low\",\"note\":\"备注或空\"},...],\"summary\":\"总体说明\",\"hasIssues\":true/false,\"issueDetail\":\"问题详情或空\"}"
+	systemPrompt := "分析视频和字幕文件名，配对、提取集数，并给出建议文件名。\n" +
+		"建议文件名只用英文：剧名单词用点连接，有年份就写在剧名后，再空一格写集数。例如 City.of.God.The.Fight.Rages.On S02E06；有年份则 City.of.God.The.Fight.Rages.On.2002 S02E06。电影没有集数时只写剧名，有年份就带上年份。\n" +
+		"有季和集时集数写成 S02E06，只有集数时写成 E06。只有集数没有剧名时，建议名只写集数。文件名是无意义编号且看不出集数时，建议名保持原文件名并去掉扩展名。\n" +
+		"不要把剧名写成中文，不要输出 unknown、未知、untitled。\n" +
+		"严格返回 JSON，不要解释或 markdown：\n" +
+		"{\"items\":[{\"videoFile\":\"原视频文件名\",\"subFile\":\"匹配的字幕文件名或空字符串\",\"episode\":\"S02E06或E06或空\",\"suggestName\":\"建议输出名不含扩展名\",\"confidence\":\"high/medium/low\",\"note\":\"备注或空\"},...],\"summary\":\"总体说明\",\"hasIssues\":true/false,\"issueDetail\":\"问题详情或空\"}"
 
 	return a.analyzeFilenamesAI(systemPrompt, promptSB.String(), vNames, sNames, localPairMap)
 }
@@ -9219,11 +9386,17 @@ func (a *App) analyzeFilenamesAI(systemPrompt, userContent string, vNames, sName
 		return strings.TrimSuffix(video, filepath.Ext(video))
 	}
 	for i := range result.Items {
-		result.Items[i].SuggestName = sanitizeSuggestName(
+		name := sanitizeSuggestName(
 			result.Items[i].SuggestName,
 			result.Items[i].VideoFile,
 			result.Items[i].Episode,
 		)
+		if name == "" || containsCJK(name) {
+			if alt := latinSuggestName(result.Items[i].VideoFile, result.Items[i].Episode); alt != "" && !containsCJK(alt) {
+				name = alt
+			}
+		}
+		result.Items[i].SuggestName = name
 	}
 
 	a.logf("ok", "%s 分析 %d 对 · 问题 %v", chatProviderUsed(), len(result.Items), result.HasIssues)
@@ -9245,7 +9418,10 @@ func (a *App) analyzeFilenamesLocal(vNames, sNames []string, localPairMap map[st
 			Confidence: "medium",
 		}
 
-		suggestStem := cleanFilename(stem)
+		suggestStem := latinSuggestName(v, epTag)
+		if suggestStem == "" {
+			suggestStem = cleanFilename(stem)
+		}
 		item.SuggestName = suggestStem
 
 		if epTag != "" {

@@ -1176,6 +1176,100 @@ func expandTexts(uniq []string, index []int) []string {
 	return out
 }
 
+func stripLeadingDialogueMark(s string) string {
+	s = strings.TrimSpace(s)
+	for {
+		cut := false
+		for _, mark := range []string{"-", "—", "–", "－", "―"} {
+			if !strings.HasPrefix(s, mark) {
+				continue
+			}
+			rest := strings.TrimSpace(strings.TrimPrefix(s, mark))
+			if rest == "" || rest == s {
+				continue
+			}
+			s = rest
+			cut = true
+			break
+		}
+		if !cut {
+			return s
+		}
+	}
+}
+
+func stripDialogueMarkKeepTags(line string) string {
+	prefix, text, suffix, _ := peelStyledTags(line)
+	text = stripLeadingDialogueMark(text)
+	if text == "" {
+		return ""
+	}
+	return prefix + text + suffix
+}
+
+func foldFixedLines(lines []string) string {
+	cleaned := make([]string, 0, len(lines))
+	for _, ln := range lines {
+		ln = stripDialogueMarkKeepTags(ln)
+		if strings.TrimSpace(stripAllTags(ln)) == "" {
+			continue
+		}
+		cleaned = append(cleaned, ln)
+	}
+	if len(cleaned) == 0 {
+		return ""
+	}
+	joined := strings.Join(cleaned, " ")
+	limit := 90
+	if containsCJK(stripAllTags(joined)) {
+		limit = 56
+	}
+	if subtitleDisplayWidth(stripAllTags(joined)) <= limit {
+		return joined
+	}
+	return strings.Join(cleaned, "\n")
+}
+
+func layoutFixedSubtitle(text, joiner string) string {
+	text = strings.ReplaceAll(text, `\N`, "\n")
+	text = strings.ReplaceAll(text, `\n`, "\n")
+	text = strings.ReplaceAll(text, "\r\n", "\n")
+	text = strings.ReplaceAll(text, "\r", "\n")
+	var zh, en, other []string
+	for _, ln := range strings.Split(text, "\n") {
+		ln = strings.TrimSpace(ln)
+		if ln == "" {
+			continue
+		}
+		plain := strings.TrimSpace(stripAllTags(ln))
+		plain = stripLeadingDialogueMark(plain)
+		switch {
+		case plain == "":
+		case containsCJK(plain):
+			zh = append(zh, ln)
+		case looksForeignSubtitle(plain):
+			en = append(en, ln)
+		default:
+			other = append(other, ln)
+		}
+	}
+	var blocks []string
+	if s := foldFixedLines(zh); s != "" {
+		blocks = append(blocks, s)
+	}
+	if s := foldFixedLines(en); s != "" {
+		blocks = append(blocks, s)
+	}
+	if s := foldFixedLines(other); s != "" {
+		blocks = append(blocks, s)
+	}
+	out := strings.Join(blocks, "\n")
+	if joiner == `\N` {
+		out = strings.ReplaceAll(out, "\n", `\N`)
+	}
+	return out
+}
+
 func renderFixUnit(u subtitleFixUnit) string {
 	if u.kind == fixKindEmpty && strings.TrimSpace(u.origText) != "" {
 		return u.origText
