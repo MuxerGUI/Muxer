@@ -145,7 +145,7 @@
             <label class="label">硬压参数</label>
             <div class="param-row">
               <div class="param-item">
-                <span class="param-label">编码格式</span>
+                <span class="param-label">格式</span>
                 <select id="codecSelect" class="select" onchange="onCodecChange()">
                   <option value="h264">H.264</option>
                   <option value="h265">H.265</option>
@@ -153,16 +153,16 @@
                 </select>
               </div>
               <div class="param-item">
-                <span class="param-label">编码器</span>
+                <span class="param-label">编码</span>
                 <select id="encoderSelect" class="select">
-                  <option value="cpu">CPU · x264/x265</option>
-                  <option value="nvenc">NVIDIA · NVENC</option>
-                  <option value="amf">AMD · AMF</option>
-                  <option value="qsv">Intel · QSV</option>
+                  <option value="cpu">CPU</option>
+                  <option value="nvenc">NVIDIA</option>
+                  <option value="amf">AMD</option>
+                  <option value="qsv">Intel</option>
                 </select>
               </div>
               <div class="param-item">
-                <span class="param-label">CRF/CQ 画质</span>
+                <span class="param-label">画质</span>
                 <select id="crfSelect" class="select">
                   <option value="16">16</option>
                   <option value="18">18</option>
@@ -179,7 +179,7 @@
                 </select>
               </div>
               <div class="param-item">
-                <span class="param-label">编码速度</span>
+                <span class="param-label">速度</span>
                 <select id="presetSelect" class="select">
                   <option value="faster">faster</option>
                   <option value="fast">fast</option>
@@ -190,7 +190,7 @@
                 </select>
               </div>
               <div class="param-item">
-                <span class="param-label">缩放输出</span>
+                <span class="param-label">缩放</span>
                 <select id="scaleSelect" class="select">
                   <option value="0">原始分辨率</option>
                   <option value="1080">1080p</option>
@@ -304,8 +304,12 @@
         </div>
 
         <div id="progressBar" class="progress-bar hidden">
-          <div id="progressFill" class="progress-fill" style="width:0%"></div>
-          <span id="progressText" class="progress-text"></span>
+          <div class="progress-track"><div id="progressFill" class="progress-fill" style="width:0%"></div></div>
+          <div class="progress-meta" data-i18n-live="1">
+            <span id="progressPct">0%</span>
+            <span id="progressSpeed"></span>
+            <span id="progressEta"></span>
+          </div>
         </div>
 
         <div class="log-panel">
@@ -1159,7 +1163,7 @@
           <button class="btn btn-secondary" onclick="checkWhisperXTool()" style="margin-top:8px">检测 WhisperX</button>
         </section>
 
-        <section class="card">
+        <section class="card" id="brandConfigCard">
           <div class="tool-section-title">品牌配置中心</div>
           <div class="label" style="margin:2px 0 4px">封装 / 合并</div>
           <div class="field field-row">

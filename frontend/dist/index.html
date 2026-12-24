@@ -5,7 +5,7 @@
   <meta name="viewport" content="width=device-width, initial-scale=1.0" />
   <title>Muxer</title>
   
-  <script defer src="./assets/index.897c9e6d.js"></script>
+  <script defer src="./assets/index.b209f6a6.js"></script>
 </head>
 <body>
   <div id="app">
@@ -88,7 +88,7 @@
           <div class="preset-bar" id="customPresetBar" style="padding-top:0">
             <span class="preset-label">我的方案</span>
             <span id="customPresetList" style="display:contents"></span>
-            <button class="btn btn-ghost btn-sm" onclick="saveCustomPreset()" title="把当前全部编码参数存为一个方案">＋ 存为方案</button>
+            <button class="btn btn-ghost btn-sm" onclick="saveCustomPreset()" title="把当前全部编码参数存为一个方案">保存</button>
             <button class="btn btn-ghost btn-sm" onclick="exportCustomPresets()" title="导出为 JSON 文件">导出</button>
             <button class="btn btn-ghost btn-sm" onclick="importCustomPresets()" title="从 JSON 文件导入">导入</button>
           </div>
@@ -129,7 +129,7 @@
             </div>
             <div class="field field-row">
               <label class="label">文件名模板</label>
-              <input id="filenameTmpl" class="input" type="text" placeholder="{name}.中英字幕" />
+              <input id="filenameTmpl" class="input" type="text" placeholder="{name}.zh.en" />
             </div>
           </div>
 
@@ -146,7 +146,7 @@
             <label class="label">硬压参数</label>
             <div class="param-row">
               <div class="param-item">
-                <span class="param-label">编码格式</span>
+                <span class="param-label">格式</span>
                 <select id="codecSelect" class="select" onchange="onCodecChange()">
                   <option value="h264">H.264</option>
                   <option value="h265">H.265</option>
@@ -154,16 +154,16 @@
                 </select>
               </div>
               <div class="param-item">
-                <span class="param-label">编码器</span>
+                <span class="param-label">编码</span>
                 <select id="encoderSelect" class="select">
-                  <option value="cpu">CPU · x264/x265</option>
-                  <option value="nvenc">NVIDIA · NVENC</option>
-                  <option value="amf">AMD · AMF</option>
-                  <option value="qsv">Intel · QSV</option>
+                  <option value="cpu">CPU</option>
+                  <option value="nvenc">NVIDIA</option>
+                  <option value="amf">AMD</option>
+                  <option value="qsv">Intel</option>
                 </select>
               </div>
               <div class="param-item">
-                <span class="param-label">CRF/CQ 画质</span>
+                <span class="param-label">画质</span>
                 <select id="crfSelect" class="select">
                   <option value="16">16</option>
                   <option value="18">18</option>
@@ -180,7 +180,7 @@
                 </select>
               </div>
               <div class="param-item">
-                <span class="param-label">编码速度</span>
+                <span class="param-label">速度</span>
                 <select id="presetSelect" class="select">
                   <option value="faster">faster</option>
                   <option value="fast">fast</option>
@@ -191,7 +191,7 @@
                 </select>
               </div>
               <div class="param-item">
-                <span class="param-label">缩放输出</span>
+                <span class="param-label">缩放</span>
                 <select id="scaleSelect" class="select">
                   <option value="0">原始分辨率</option>
                   <option value="1080">1080p</option>
@@ -202,10 +202,12 @@
             </div>
           </div>
           <div id="webVersionRow" class="field hidden" style="padding:0 12px 10px">
-            <label class="checkbox-label">
-              <input type="checkbox" id="chkWebVersion" onchange="onWebVersionChange()" />
-              在线版
-            </label>
+            <div class="field field-row">
+              <label class="label">在线版本</label>
+              <label class="checkbox-label">
+                <input type="checkbox" id="chkWebVersion" onchange="onWebVersionChange()" />
+              </label>
+            </div>
             <div id="webVersionOptions" style="display:none;margin-top:6px">
               <div class="param-row">
                 <div class="param-item">
@@ -303,8 +305,12 @@
         </div>
 
         <div id="progressBar" class="progress-bar hidden">
-          <div id="progressFill" class="progress-fill" style="width:0%"></div>
-          <span id="progressText" class="progress-text"></span>
+          <div class="progress-track"><div id="progressFill" class="progress-fill" style="width:0%"></div></div>
+          <div class="progress-meta" data-i18n-live="1">
+            <span id="progressPct">0%</span>
+            <span id="progressSpeed"></span>
+            <span id="progressEta"></span>
+          </div>
         </div>
 
         <div class="log-panel">
@@ -973,7 +979,7 @@
 
           <div class="input-row" style="margin-top:14px;gap:8px">
             <label class="radio-label"><input type="checkbox" id="wmNotify" /> 完成后系统通知</label>
-            <label class="radio-label"><input type="checkbox" id="wmAutoOpen" checked /> 完成后打开输出目录</label>
+            <label class="radio-label"><input type="checkbox" id="wmAutoOpen" /> 完成后打开输出目录</label>
           </div>
 
           <div class="input-row" style="margin-top:14px;gap:8px">
@@ -1019,7 +1025,7 @@
 
           <div class="input-row" style="margin-top:14px;gap:8px">
             <label class="radio-label"><input type="checkbox" id="dedupNotify" /> 完成后系统通知</label>
-            <label class="radio-label"><input type="checkbox" id="dedupAutoOpen" checked /> 完成后打开输出目录</label>
+            <label class="radio-label"><input type="checkbox" id="dedupAutoOpen" /> 完成后打开输出目录</label>
           </div>
 
           <div class="input-row" style="margin-top:14px;gap:8px">
@@ -1158,7 +1164,7 @@
           <button class="btn btn-secondary" onclick="checkWhisperXTool()" style="margin-top:8px">检测 WhisperX</button>
         </section>
 
-        <section class="card">
+        <section class="card" id="brandConfigCard">
           <div class="tool-section-title">品牌配置中心</div>
           <div class="label" style="margin:2px 0 4px">封装 / 合并</div>
           <div class="field field-row">
@@ -1171,7 +1177,7 @@
           </div>
           <div class="field field-row">
             <label class="label">文件名标签</label>
-            <input id="cfgBrandTag" class="input" type="text" placeholder="DDYS" />
+            <input id="cfgBrandTag" class="input" type="text" placeholder="ddys" />
           </div>
           <div class="label" style="margin:8px 0 4px">水印 / 去重</div>
           <div class="field field-row">
@@ -1190,13 +1196,15 @@
         </section>
 
         <section class="card">
-          <div class="tool-section-title">关于</div>
-          <div id="aboutInfo" class="info-grid"></div>
-          <div class="input-row" style="margin-top:8px;gap:8px;align-items:center;justify-content:center">
-            <button class="btn btn-secondary" onclick="loadAppInfo()">刷新</button>
-            <button id="updateCheckBtn" class="btn btn-secondary" onclick="checkUpdate()">检测更新</button>
+          <div class="tool-section-title about-toggle" onclick="toggleAbout()"><span class="adv-icon">▶</span>关于</div>
+          <div id="aboutBody" class="hidden">
+            <div id="aboutInfo" class="info-grid"></div>
+            <div class="input-row" style="margin-top:8px;gap:8px;align-items:center;justify-content:center">
+              <button class="btn btn-secondary" onclick="loadAppInfo()">刷新</button>
+              <button id="updateCheckBtn" class="btn btn-secondary" onclick="checkUpdate()">检测更新</button>
+            </div>
+            <div id="updateStatus" class="field-hint" style="text-align:center;margin-top:6px"></div>
           </div>
-          <div id="updateStatus" class="field-hint" style="text-align:center;margin-top:6px"></div>
         </section>
 
       </div>

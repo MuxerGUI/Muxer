@@ -180,9 +180,28 @@ function bindWailsEvents() {
     if (!bar || !fill) return
     const pct   = typeof data === 'object' ? (data.pct || 0) : data
     const speed = typeof data === 'object' ? (data.speed || '') : ''
+    const remain = typeof data === 'object' ? Number(data.remain) || 0 : 0
     fill.style.width = pct + '%'
-    const txt = document.getElementById('progressText')
-    if (txt) txt.textContent = speed ? `${pct}%  ·  ${speed}` : `${pct}%`
+    const pctEl = document.getElementById('progressPct')
+    const speedEl = document.getElementById('progressSpeed')
+    const etaEl = document.getElementById('progressEta')
+    if (pctEl) pctEl.textContent = pct + '%'
+    if (speedEl) speedEl.textContent = speed ? t('倍速') + ' ' + speed : ''
+    if (etaEl) {
+      let eta = ''
+      if (remain > 0) {
+        const end = new Date(Date.now() + remain * 1000)
+        const hh = String(end.getHours()).padStart(2, '0')
+        const mm = String(end.getMinutes()).padStart(2, '0')
+        const now = new Date()
+        eta = hh + ':' + mm
+        if (end.getDate() !== now.getDate() || end.getMonth() !== now.getMonth()) {
+          eta = (end.getMonth() + 1) + '-' + end.getDate() + ' ' + eta
+        }
+        eta = t('完成') + ' ' + eta
+      }
+      etaEl.textContent = eta
+    }
   })
   EventsOn('folder-dropped', path => {
     document.getElementById('inputDir').value = path
@@ -1109,18 +1128,24 @@ function setProcessing(active) {
   document.getElementById('stopBtn').classList.toggle('hidden', !active)
   const bar  = document.getElementById('progressBar')
   const fill = document.getElementById('progressFill')
-  const txt  = document.getElementById('progressText')
+  const pctEl = document.getElementById('progressPct')
+  const speedEl = document.getElementById('progressSpeed')
+  const etaEl = document.getElementById('progressEta')
   if (active) {
     if (bar) bar.classList.remove('hidden')
     if (fill) fill.style.width = '0%'
-    if (txt) txt.textContent = '0%'
+    if (pctEl) pctEl.textContent = '0%'
+    if (speedEl) speedEl.textContent = ''
+    if (etaEl) etaEl.textContent = ''
     return
   }
   setTimeout(() => {
     if (_isProcessing) return
     if (bar) bar.classList.add('hidden')
     if (fill) fill.style.width = '0%'
-    if (txt) txt.textContent = ''
+    if (pctEl) pctEl.textContent = ''
+    if (speedEl) speedEl.textContent = ''
+    if (etaEl) etaEl.textContent = ''
   }, 1500)
 }
 
@@ -1859,6 +1884,12 @@ async function installUpdate(version) {
   status.textContent = res.error || (res.mode === 'installer' ? t('安装包已启动') : t('正在重新启动'))
 }
 
+function syncBrandConfigCard() {
+  const ids = ['cfgBrandName', 'cfgBrandUrl', 'cfgBrandTag', 'cfgWmUrl', 'cfgWmBrand', 'cfgWmTagline']
+  const filled = ids.every(id => (document.getElementById(id)?.value || '').trim())
+  document.getElementById('brandConfigCard')?.classList.toggle('hidden', filled)
+}
+
 async function loadBrandConfig() {
   let c
   try { c = await GetBrandConfig() } catch (_) { return }
@@ -1870,6 +1901,7 @@ async function loadBrandConfig() {
   set('cfgWmUrl', c.watermarkUrl || e.watermarkUrl)
   set('cfgWmBrand', c.watermarkBrand || e.watermarkBrand)
   set('cfgWmTagline', c.watermarkTagline)
+  syncBrandConfigCard()
   const adEl = document.getElementById('concatAdText')
   if (adEl && !adEl.value.trim()) {
     adEl.value = [c.brandName || e.brandName, c.brandUrl || e.brandUrl].filter(Boolean).join(' ')

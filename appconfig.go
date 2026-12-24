@@ -65,13 +65,14 @@ func brandURL() string {
 }
 
 func brandTag() string {
-	if v := strings.TrimSpace(keys().BrandTag); v != "" {
-		return v
+	v := strings.TrimSpace(keys().BrandTag)
+	if v == "" && keysFilePresent {
+		v = defaultBrandTag
 	}
-	if keysFilePresent {
-		return defaultBrandTag
+	if strings.EqualFold(v, "DDYS") {
+		return "ddys"
 	}
-	return ""
+	return v
 }
 
 func brandMetadataArgs() []string {

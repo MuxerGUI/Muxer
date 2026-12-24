@@ -292,12 +292,12 @@ body {
 .param-item { display: flex; align-items: center; gap: 6px; }
 .param-label { font-size: 12px; color: var(--param-label); }
 #hardsubOptions .label { min-width: 0; margin-right: 6px; white-space: nowrap; }
-#hardsubOptions .param-row { flex: 1; min-width: 0; flex-wrap: nowrap; gap: 4px; overflow-x: auto; }
+#hardsubOptions .param-row { flex: 1; min-width: 0; flex-wrap: nowrap; gap: 4px; }
 #hardsubOptions .param-item { gap: 4px; flex-shrink: 0; }
 #hardsubOptions .param-label { white-space: nowrap; }
 #hardsubOptions .select { padding: 0 4px; }
 #hardsubOptions #codecSelect { width: 68px; }
-#hardsubOptions #encoderSelect { width: 136px; }
+#hardsubOptions #encoderSelect { width: 78px; }
 #hardsubOptions #crfSelect { width: 50px; }
 #hardsubOptions #presetSelect { width: 86px; }
 #hardsubOptions #scaleSelect { width: 94px; }
@@ -383,13 +383,15 @@ body {
 .lang-group-label.hidden-opt { display: none; }
 
 .progress-bar {
+  margin: 4px 0 2px;
+}
+.progress-track {
   position: relative;
   height: 3px;
   border-radius: 999px;
   background: var(--progress-bg);
   border: 1px solid var(--progress-border);
   overflow: hidden;
-  margin: 8px 0 6px;
 }
 .progress-fill {
   position: absolute;
@@ -400,9 +402,15 @@ body {
   border-radius: 999px;
   transition: width 0.3s ease;
 }
-.progress-text {
-  display: none;
+.progress-meta {
+  display: flex;
+  justify-content: space-between;
+  align-items: center;
+  margin-top: 2px;
+  font-size: 12px;
+  color: var(--text-muted);
 }
+.progress-meta span { white-space: nowrap; }
 
 .log-panel {
   display: flex; flex-direction: column;

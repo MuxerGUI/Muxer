@@ -43,6 +43,7 @@ type App struct {
 	decodeErrs     atomic.Int64
 	uiLang         atomic.Value
 	logSink        func(level, msg string)
+	progressAfter  float64
 
 	queueMu         sync.Mutex
 	queue           []*QueueTask
@@ -541,7 +542,18 @@ func (a *App) ProcessFiles(opts ProcessOptions) bool {
 	successCount := 0
 	absOutput, _ := filepath.Abs(opts.OutputDir)
 	inputUseCounts := buildInputUseCounts(pairs)
+	pairDur := make([]float64, len(pairs))
 	for i, pair := range pairs {
+		if info, err := getVideoInfo(pair.video); err == nil && info.Duration > 0 {
+			pairDur[i] = info.Duration
+		}
+	}
+	defer func() { a.progressAfter = 0 }()
+	for i, pair := range pairs {
+		a.progressAfter = 0
+		for _, d := range pairDur[i+1:] {
+			a.progressAfter += d
+		}
 		if a.stopped.Load() {
 			a.logf("warn", "已中止 %d/%d", successCount, total)
 			break
@@ -5002,6 +5014,7 @@ func (a *App) runWithProgress(cmd *exec.Cmd, totalDuration float64) (string, err
 	var stderrTail []string
 	stderrDropped := 0
 	lastPct := -1
+	lastSpeed := 0.0
 	var decodeCount decodeErrorCounter
 	a.decodeErrs.Store(0)
 
@@ -5061,12 +5074,23 @@ func (a *App) runWithProgress(cmd *exec.Cmd, totalDuration float64) (string, err
 					if pct != lastPct {
 						lastPct = pct
 						speed := ""
+						remain := 0.0
 						if sm := reFFmpegSpeed.FindStringSubmatch(line); sm != nil {
 							speed = sm[1] + "x"
+							if sp, err := strconv.ParseFloat(sm[1], 64); err == nil && sp > 0 {
+								lastSpeed = sp
+							}
+						} else if lastSpeed > 0 {
+							speed = strconv.FormatFloat(lastSpeed, 'f', -1, 64) + "x"
+						}
+						left := totalDuration - cur + a.progressAfter
+						if lastSpeed > 0 && left > 0 {
+							remain = left / lastSpeed
 						}
 						a.emit("progress", map[string]interface{}{
-							"pct":   pct,
-							"speed": speed,
+							"pct":    pct,
+							"speed":  speed,
+							"remain": remain,
 						})
 					}
 				}
