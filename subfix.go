@@ -1230,6 +1230,11 @@ func foldFixedLines(lines []string) string {
 	return strings.Join(cleaned, "\n")
 }
 
+func stripDoubleQuotes(s string) string {
+	s = strings.NewReplacer(`"`, "", "“", "", "”", "", "＂", "", "„", "", "‟", "").Replace(s)
+	return strings.TrimSpace(s)
+}
+
 func layoutFixedSubtitle(text, joiner string) string {
 	text = strings.ReplaceAll(text, `\N`, "\n")
 	text = strings.ReplaceAll(text, `\n`, "\n")
@@ -1237,7 +1242,7 @@ func layoutFixedSubtitle(text, joiner string) string {
 	text = strings.ReplaceAll(text, "\r", "\n")
 	var zh, en, other []string
 	for _, ln := range strings.Split(text, "\n") {
-		ln = strings.TrimSpace(ln)
+		ln = stripDoubleQuotes(ln)
 		if ln == "" {
 			continue
 		}

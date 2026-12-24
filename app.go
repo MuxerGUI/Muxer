@@ -1003,6 +1003,20 @@ func (a *App) processPair(videoFile string, subtitleFiles []string, opts Process
 		baseName = strings.ReplaceAll(baseName, tag, "")
 	}
 	baseName = strings.TrimSpace(strings.Trim(baseName, ".-_ "))
+	for _, tag := range []string{"zh-Hans.zh-Hant.en", "zh-Hans.en", "zh-Hant.en", "zh.en", "zh-Hans.zh-Hant", "zh-Hans", "zh-Hant", "zh", "en"} {
+		for _, sep := range []string{".", "-", "_", " "} {
+			baseName = strings.TrimSuffix(baseName, sep+tag)
+		}
+	}
+	for _, tag := range []string{brandTag(), "DDYS", "ddys"} {
+		if tag == "" {
+			continue
+		}
+		for _, sep := range []string{".", "-", "_", " "} {
+			baseName = strings.TrimSuffix(baseName, sep+tag)
+		}
+	}
+	baseName = strings.TrimSpace(strings.Trim(baseName, ".-_ "))
 
 	tmpl := opts.FilenameTmpl
 	if tmpl == "" {

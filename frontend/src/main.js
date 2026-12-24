@@ -1754,6 +1754,14 @@ window.clearHistory = function () {
 
 const MUXER_REPO_URL = 'https://github.com/MuxerGUI/Muxer'
 
+window.toggleAbout = function () {
+  const body = document.getElementById('aboutBody')
+  const title = document.querySelector('.about-toggle')
+  if (!body) return
+  body.classList.toggle('hidden')
+  title?.classList.toggle('open', !body.classList.contains('hidden'))
+}
+
 window.loadAppInfo = async function () {
   const box = document.getElementById('aboutInfo')
   if (!box) return
@@ -1763,7 +1771,6 @@ window.loadAppInfo = async function () {
     [t('当前版本'), info.version],
     [t('构建时间'), info.buildTime || t('未知')],
     [t('运行环境'), `${info.os}/${info.arch} · Go ${info.goVersion}`],
-    [t('当前品牌'), info.brandName || info.brandUrl ? `${info.brandName || '—'} · ${info.brandUrl || '—'}` : t('未配置（白标模式）')],
     [t('配置文件'), info.hasKeysFile ? t('已加载 keys.json') : t('未使用 keys.json（分享版）')],
     [t('程序路径'), info.exePath],
   ]

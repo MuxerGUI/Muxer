@@ -41,7 +41,7 @@ var (
 const (
 	defaultBrandName = "低端影视"
 	defaultBrandURL  = "ddys.io"
-	defaultBrandTag  = "DDYS"
+	defaultBrandTag  = "ddys"
 )
 
 func brandName() string {

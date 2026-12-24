@@ -154,16 +154,15 @@ body {
 
 .btn-theme {
   background: transparent;
-  border: 1px solid #555;
+  border: none;
   color: #CCC;
-  border-radius: 3px;
-  padding: 2px 8px;
+  padding: 2px 4px;
   font-size: 13px;
   cursor: pointer;
   line-height: 1.4;
-  transition: border-color .15s, color .15s;
+  transition: color .15s;
 }
-.btn-theme:hover { border-color: #999; color: #FFF; }
+.btn-theme:hover { color: #FFF; }
 
 .tab-nav {
   display: flex;
@@ -292,6 +291,16 @@ body {
 .param-row { display: flex; gap: 16px; flex-wrap: wrap; }
 .param-item { display: flex; align-items: center; gap: 6px; }
 .param-label { font-size: 12px; color: var(--param-label); }
+#hardsubOptions .label { min-width: 0; margin-right: 6px; white-space: nowrap; }
+#hardsubOptions .param-row { flex: 1; min-width: 0; flex-wrap: nowrap; gap: 4px; overflow-x: auto; }
+#hardsubOptions .param-item { gap: 4px; flex-shrink: 0; }
+#hardsubOptions .param-label { white-space: nowrap; }
+#hardsubOptions .select { padding: 0 4px; }
+#hardsubOptions #codecSelect { width: 68px; }
+#hardsubOptions #encoderSelect { width: 136px; }
+#hardsubOptions #crfSelect { width: 50px; }
+#hardsubOptions #presetSelect { width: 86px; }
+#hardsubOptions #scaleSelect { width: 94px; }
 
 .select {
   height: 26px; padding: 0 6px;
@@ -418,6 +427,8 @@ body {
 .log-msg-error { color: var(--log-error); }
 
 .tool-section-title { font-size: 12px; font-weight: 600; color: var(--tool-title); margin-bottom: 2px; }
+.about-toggle { display: flex; align-items: center; gap: 6px; cursor: pointer; user-select: none; }
+.about-toggle.open .adv-icon { transform: rotate(90deg); }
 
 .info-panel { margin-top: 6px; }
 .info-grid {
