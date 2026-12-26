@@ -14,7 +14,7 @@
     !define INFO_PRODUCTNAME "Muxer"
 !endif
 !ifndef INFO_PRODUCTVERSION
-    !define INFO_PRODUCTVERSION "1.6.125"
+    !define INFO_PRODUCTVERSION "1.6.128"
 !endif
 !ifndef INFO_COPYRIGHT
     !define INFO_COPYRIGHT "Copyright © 2026 ddys"

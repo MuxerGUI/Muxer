@@ -141,30 +141,20 @@ func subtitleFilenameTag(paths []string) string {
 	}
 
 	if merged {
-		return "zh.en"
+		return "chi.eng"
 	}
 
-	cn := ""
-	switch {
-	case hasSimp && hasTrad:
-		cn = "zh-Hans.zh-Hant"
-	case hasSimp:
-		cn = "zh-Hans"
-	case hasTrad:
-		cn = "zh-Hant"
-	case hasUnknownCN:
-		cn = "zh"
-	}
+	hasCN := hasSimp || hasTrad || hasUnknownCN
 
 	switch {
-	case cn == "" && !hasEng:
+	case !hasCN && !hasEng:
 		return ""
-	case cn == "":
-		return "en"
+	case !hasCN:
+		return "eng"
 	case !hasEng:
-		return cn
+		return "chi"
 	default:
-		return cn + ".en"
+		return "chi.eng"
 	}
 }
 
@@ -175,6 +165,7 @@ func subtitleTagsToStrip() []string {
 		"简中", "繁中", "简繁中", "中字", "英字",
 		"zh-Hans.zh-Hant.en", "zh-Hans.en", "zh-Hant.en", "zh.en",
 		"zh-Hans.zh-Hant", "zh-Hans", "zh-Hant",
+		"chi.eng", "zho.eng",
 	}
 	sort.SliceStable(tags, func(i, j int) bool {
 		return len([]rune(tags[i])) > len([]rune(tags[j]))

@@ -43,7 +43,6 @@ type App struct {
 	decodeErrs     atomic.Int64
 	uiLang         atomic.Value
 	logSink        func(level, msg string)
-	progressAfter  float64
 
 	queueMu         sync.Mutex
 	queue           []*QueueTask
@@ -542,18 +541,7 @@ func (a *App) ProcessFiles(opts ProcessOptions) bool {
 	successCount := 0
 	absOutput, _ := filepath.Abs(opts.OutputDir)
 	inputUseCounts := buildInputUseCounts(pairs)
-	pairDur := make([]float64, len(pairs))
 	for i, pair := range pairs {
-		if info, err := getVideoInfo(pair.video); err == nil && info.Duration > 0 {
-			pairDur[i] = info.Duration
-		}
-	}
-	defer func() { a.progressAfter = 0 }()
-	for i, pair := range pairs {
-		a.progressAfter = 0
-		for _, d := range pairDur[i+1:] {
-			a.progressAfter += d
-		}
 		if a.stopped.Load() {
 			a.logf("warn", "已中止 %d/%d", successCount, total)
 			break
@@ -1015,7 +1003,7 @@ func (a *App) processPair(videoFile string, subtitleFiles []string, opts Process
 		baseName = strings.ReplaceAll(baseName, tag, "")
 	}
 	baseName = strings.TrimSpace(strings.Trim(baseName, ".-_ "))
-	for _, tag := range []string{"zh-Hans.zh-Hant.en", "zh-Hans.en", "zh-Hant.en", "zh.en", "zh-Hans.zh-Hant", "zh-Hans", "zh-Hant", "zh", "en"} {
+	for _, tag := range []string{"zh-Hans.zh-Hant.en", "zh-Hans.en", "zh-Hant.en", "zh.en", "zh-Hans.zh-Hant", "zh-Hans", "zh-Hant", "zh", "en", "chi.eng", "zho.eng", "chi", "zho", "eng"} {
 		for _, sep := range []string{".", "-", "_", " "} {
 			baseName = strings.TrimSuffix(baseName, sep+tag)
 		}
@@ -5083,7 +5071,7 @@ func (a *App) runWithProgress(cmd *exec.Cmd, totalDuration float64) (string, err
 						} else if lastSpeed > 0 {
 							speed = strconv.FormatFloat(lastSpeed, 'f', -1, 64) + "x"
 						}
-						left := totalDuration - cur + a.progressAfter
+						left := totalDuration - cur
 						if lastSpeed > 0 && left > 0 {
 							remain = left / lastSpeed
 						}
@@ -9001,6 +8989,35 @@ func (a *App) CheckFFSubSync() bool {
 	return false
 }
 
+var syncableSubExts = map[string]bool{
+	".srt": true, ".ass": true, ".ssa": true, ".vtt": true,
+}
+
+func syncOutputName(subFile string) string {
+	ext := filepath.Ext(subFile)
+	stem := strings.TrimSuffix(filepath.Base(subFile), ext)
+	stem = strings.TrimSuffix(stem, ".synced")
+	return stem + ".synced" + ext
+}
+
+func (a *App) dropSyncedSource(subFile, outFile string) {
+	if subFile == "" || outFile == "" {
+		return
+	}
+	inAbs, errIn := filepath.Abs(subFile)
+	outAbs, errOut := filepath.Abs(outFile)
+	if errIn == nil && errOut == nil && strings.EqualFold(inAbs, outAbs) {
+		return
+	}
+	st, err := os.Stat(outFile)
+	if err != nil || st.Size() == 0 {
+		return
+	}
+	if err := os.Remove(subFile); err != nil {
+		a.logf("warn", "删除源文件失败: %s", filepath.Base(subFile))
+	}
+}
+
 func (a *App) AutoSyncSubtitle(videoFile, subFile, outputDir string) bool {
 	if !a.beginJob() {
 		return false
@@ -9019,6 +9036,10 @@ func (a *App) AutoSyncSubtitle(videoFile, subFile, outputDir string) bool {
 		a.log("error", "未设置输出目录")
 		return false
 	}
+	if !syncableSubExts[strings.ToLower(filepath.Ext(subFile))] {
+		a.log("error", "未找到字幕文件")
+		return false
+	}
 
 	bin := ffsubsyncBin()
 	if bin == "" {
@@ -9031,11 +9052,191 @@ func (a *App) AutoSyncSubtitle(videoFile, subFile, outputDir string) bool {
 		return false
 	}
 
-	ext := filepath.Ext(subFile)
-	stem := strings.TrimSuffix(filepath.Base(subFile), ext)
-	stem = strings.TrimSuffix(stem, ".synced")
-	outFile := filepath.Join(outputDir, stem+".synced"+ext)
+	outFile := filepath.Join(outputDir, syncOutputName(subFile))
+	return a.autoSyncOne(bin, videoFile, subFile, outFile)
+}
 
+func (a *App) AutoSyncSubtitleDir(inputDir, outputDir string) bool {
+	if !a.beginJob() {
+		return false
+	}
+	defer a.endJob()
+
+	if inputDir == "" {
+		a.log("error", "未设置输入目录")
+		return false
+	}
+	if outputDir == "" {
+		a.log("error", "未设置输出目录")
+		return false
+	}
+
+	bin := ffsubsyncBin()
+	if bin == "" {
+		a.log("error", "未安装 ffsubsync")
+		return false
+	}
+
+	if err := os.MkdirAll(outputDir, 0755); err != nil {
+		a.log("error", "创建输出目录失败")
+		return false
+	}
+
+	videoFiles := findFilesRecursive(inputDir, videoExts)
+	subtitleFiles := findFilesRecursive(inputDir, syncableSubExts)
+	videoFiles, subtitleFiles = filterSyncScan(inputDir, outputDir, videoFiles, subtitleFiles)
+	if len(videoFiles) == 0 {
+		a.log("error", "未找到视频文件")
+		return false
+	}
+	if len(subtitleFiles) == 0 {
+		a.log("error", "未找到字幕文件")
+		return false
+	}
+
+	videoFiles = dedupBasenames(videoFiles, func(kept, dropped string) {
+		a.logf("warn", "同名跳过: %s", filepath.Base(dropped))
+	})
+
+	pairs := pairVideosAndSubsByDir(videoFiles, subtitleFiles, true, nil)
+	pairs = append(pairs, pairLeftoverSyncFiles(pairs, videoFiles, subtitleFiles)...)
+	if len(pairs) == 0 {
+		a.log("error", "无法配对视频和字幕")
+		return false
+	}
+	paired := make(map[string]bool, len(pairs))
+	for _, p := range pairs {
+		paired[p.video] = true
+	}
+	for _, vf := range videoFiles {
+		if !paired[vf] {
+			a.logf("warn", "无匹配字幕: %s", filepath.Base(vf))
+		}
+	}
+
+	total := 0
+	for _, p := range pairs {
+		total += len(p.subtitles)
+	}
+	a.logf("info", "共 %d 组", len(pairs))
+
+	okCount := 0
+	usedOut := make(map[string]int)
+	for _, p := range pairs {
+		if a.stopped.Load() {
+			a.log("warn", "同步已取消")
+			return false
+		}
+		for _, subFile := range p.subtitles {
+			if a.stopped.Load() {
+				a.log("warn", "同步已取消")
+				return false
+			}
+			outFile := batchSyncOutputPath(inputDir, outputDir, subFile, usedOut)
+			if err := os.MkdirAll(filepath.Dir(outFile), 0755); err != nil {
+				a.log("error", "创建输出目录失败")
+				continue
+			}
+			if a.autoSyncOne(bin, p.video, subFile, outFile) {
+				okCount++
+			} else if a.stopped.Load() {
+				return false
+			}
+		}
+	}
+
+	a.logf("ok", "同步完成: %d / %d", okCount, total)
+	return okCount > 0
+}
+
+func filterSyncScan(inputDir, outputDir string, videos, subs []string) ([]string, []string) {
+	inAbs, inErr := filepath.Abs(inputDir)
+	outAbs, outErr := filepath.Abs(outputDir)
+	skipOutput := inErr == nil && outErr == nil && !strings.EqualFold(inAbs, outAbs) && fileInsideDir(inAbs, outAbs)
+	var keepV, keepS []string
+	for _, v := range videos {
+		if skipOutput && fileInsideDir(outAbs, v) {
+			continue
+		}
+		keepV = append(keepV, v)
+	}
+	for _, s := range subs {
+		if isSyncedSubtitleName(s) {
+			continue
+		}
+		if skipOutput && fileInsideDir(outAbs, s) {
+			continue
+		}
+		keepS = append(keepS, s)
+	}
+	return keepV, keepS
+}
+
+func fileInsideDir(dir, path string) bool {
+	dirAbs, err1 := filepath.Abs(dir)
+	pathAbs, err2 := filepath.Abs(path)
+	if err1 != nil || err2 != nil {
+		return false
+	}
+	rel, err := filepath.Rel(dirAbs, pathAbs)
+	if err != nil {
+		return false
+	}
+	return rel != ".." && !strings.HasPrefix(rel, ".."+string(os.PathSeparator))
+}
+
+func isSyncedSubtitleName(path string) bool {
+	return strings.Contains(strings.ToLower(filepath.Base(path)), ".synced.")
+}
+
+func pairLeftoverSyncFiles(pairs []filePair, videoFiles, subtitleFiles []string) []filePair {
+	usedV := make(map[string]bool, len(pairs))
+	usedS := make(map[string]bool)
+	for _, p := range pairs {
+		usedV[p.video] = true
+		for _, s := range p.subtitles {
+			usedS[s] = true
+		}
+	}
+	var leftV, leftS []string
+	for _, v := range videoFiles {
+		if !usedV[v] {
+			leftV = append(leftV, v)
+		}
+	}
+	for _, s := range subtitleFiles {
+		if !usedS[s] {
+			leftS = append(leftS, s)
+		}
+	}
+	if len(leftV) == 0 || len(leftS) == 0 {
+		return nil
+	}
+	return matchFilePairsMulti(leftV, leftS)
+}
+
+func batchSyncOutputPath(inputDir, outputDir, subFile string, used map[string]int) string {
+	rel, err := filepath.Rel(inputDir, subFile)
+	if err != nil || strings.HasPrefix(rel, "..") {
+		rel = filepath.Base(subFile)
+	}
+	dir := filepath.Dir(rel)
+	name := syncOutputName(subFile)
+	key := strings.ToLower(filepath.Join(dir, name))
+	n := used[key]
+	used[key] = n + 1
+	if n > 0 {
+		ext := filepath.Ext(name)
+		stem := strings.TrimSuffix(name, ext)
+		name = stem + "." + strconv.Itoa(n+1) + ext
+	}
+	if dir == "." {
+		return filepath.Join(outputDir, name)
+	}
+	return filepath.Join(outputDir, dir, name)
+}
+
+func (a *App) autoSyncOne(bin, videoFile, subFile, outFile string) bool {
 	a.logf("info", "同步 %s + %s", filepath.Base(videoFile), filepath.Base(subFile))
 	a.log("info", "分析音频")
 
@@ -9142,6 +9343,7 @@ func (a *App) AutoSyncSubtitle(videoFile, subFile, outputDir string) bool {
 		cleanSRTFile(outFile)
 	}
 	a.logf("ok", "同步 → %s", filepath.Base(outFile))
+	a.dropSyncedSource(subFile, outFile)
 	return true
 }
 

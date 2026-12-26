@@ -11,7 +11,7 @@ import {
   LoadSubtitle, SaveSubtitle,
   TrimVideo, GenerateThumbnailGrid, CheckSubtitleQuality, FixSubtitleWithAI, ConvertToCleanSRT, BatchConvertSubtitles,
   MergeSubtitles,
-  CheckFFSubSync, AutoSyncSubtitle,
+  CheckFFSubSync, AutoSyncSubtitle, AutoSyncSubtitleDir,
   ConcatVideos,
   ScanConcatDir,
   ReadChapters, WriteChapters, ReadTextFile,
@@ -1229,14 +1229,29 @@ window.shiftSub = async function () {
 }
 
 
+window.selectSyncDir = async function () {
+  const d = await SelectDirectory('选择输入目录')
+  if (d) {
+    document.getElementById('syncInputDir').value = d
+    document.getElementById('syncVideoFile').value = ''
+    document.getElementById('syncSubFile').value = ''
+  }
+}
+
 window.selectSyncVideo = async function () {
   const f = await SelectVideoFile('选择参考视频文件')
-  if (f) document.getElementById('syncVideoFile').value = f
+  if (f) {
+    document.getElementById('syncVideoFile').value = f
+    document.getElementById('syncInputDir').value = ''
+  }
 }
 
 window.selectSyncSub = async function () {
   const f = await SelectSubtitleFile('选择需要同步的字幕文件')
-  if (f) document.getElementById('syncSubFile').value = f
+  if (f) {
+    document.getElementById('syncSubFile').value = f
+    document.getElementById('syncInputDir').value = ''
+  }
 }
 
 window.checkSyncTool = async function () {
@@ -1251,12 +1266,17 @@ window.checkSyncTool = async function () {
 }
 
 window.autoSyncSub = async function () {
+  const dir   = document.getElementById('syncInputDir').value.trim()
   const video = document.getElementById('syncVideoFile').value.trim()
   const sub   = document.getElementById('syncSubFile').value.trim()
   const out   = document.getElementById('outputDir').value.trim()
+  if (!out) { toast('请先在封装页设置输出目录', 'warn'); return }
+  if (dir) {
+    await runJob('字幕自动同步', () => AutoSyncSubtitleDir(dir, out))
+    return
+  }
   if (!video) { toast('请先选择视频文件', 'warn'); return }
   if (!sub)   { toast('请先选择字幕文件', 'warn'); return }
-  if (!out)   { toast('请先在封装页设置输出目录', 'warn'); return }
   await runJob('字幕自动同步', () => AutoSyncSubtitle(video, sub, out))
 }
 

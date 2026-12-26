@@ -18,6 +18,10 @@ export function AutoSyncSubtitle(arg1, arg2, arg3) {
   return window['go']['main']['App']['AutoSyncSubtitle'](arg1, arg2, arg3);
 }
 
+export function AutoSyncSubtitleDir(arg1, arg2) {
+  return window['go']['main']['App']['AutoSyncSubtitleDir'](arg1, arg2);
+}
+
 export function BatchConvertSubtitles(arg1, arg2) {
   return window['go']['main']['App']['BatchConvertSubtitles'](arg1, arg2);
 }

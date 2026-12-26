@@ -10,6 +10,8 @@ export function ApplyFilenameRenames(arg1:string,arg2:Array<main.RenameEntry>):P
 
 export function AutoSyncSubtitle(arg1:string,arg2:string,arg3:string):Promise<boolean>;
 
+export function AutoSyncSubtitleDir(arg1:string,arg2:string):Promise<boolean>;
+
 export function BatchConvertSubtitles(arg1:string,arg2:string):Promise<number>;
 
 export function CheckCapabilities():Promise<Array<main.CapabilityCheck>>;

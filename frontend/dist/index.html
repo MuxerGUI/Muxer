@@ -5,7 +5,7 @@
   <meta name="viewport" content="width=device-width, initial-scale=1.0" />
   <title>Muxer</title>
   
-  <script defer src="./assets/index.b209f6a6.js"></script>
+  <script defer src="./assets/index.fa52b508.js"></script>
 </head>
 <body>
   <div id="app">
@@ -129,7 +129,7 @@
             </div>
             <div class="field field-row">
               <label class="label">文件名模板</label>
-              <input id="filenameTmpl" class="input" type="text" placeholder="{name}.zh.en" />
+              <input id="filenameTmpl" class="input" type="text" placeholder="{name}.chi.eng" />
             </div>
           </div>
 
@@ -487,6 +487,13 @@
 
         <section class="card">
           <div class="tool-section-title">字幕自动同步</div>
+          <div class="field">
+            <label class="label">输入目录</label>
+            <div class="input-row">
+              <input id="syncInputDir" class="input" type="text" placeholder="包含视频和字幕的目录" readonly />
+              <button class="btn btn-secondary" onclick="selectSyncDir()">选择</button>
+            </div>
+          </div>
           <div class="field">
             <label class="label">视频文件</label>
             <div class="input-row">
