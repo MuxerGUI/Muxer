@@ -7965,6 +7965,11 @@ func (a *App) fixSubtitleWithAISingle(inputFile, outputDir string) bool {
 		a.log("info", "英文已是成品，只处理中文")
 	}
 	isASS := entries[0].Format == "ass" || entries[0].Format == "ssa"
+	enFontSize := 0
+	enFontSizeFound := false
+	if isASS {
+		enFontSize, enFontSizeFound = detectBilingualENFontSize(entries)
+	}
 	outExt := ".srt"
 	if isASS {
 		outExt = filepath.Ext(inputFile)
@@ -8219,6 +8224,11 @@ func (a *App) fixSubtitleWithAISingle(inputFile, outputDir string) bool {
 		a.logf("info", "进度: %d / %d", end, len(units))
 	}
 
+	if isASS {
+		if n := applyBilingualENFontSize(units, enFontSize, enFontSizeFound); n > 0 {
+			a.logf("info", "统一英文字号 %d · %d 行", enFontSize, n)
+		}
+	}
 	final := make([]SubtitleEntry, 0, len(entries))
 	for i := range units {
 		if len(units[i].frags) == 0 {
@@ -8248,6 +8258,18 @@ func (a *App) fixSubtitleWithAISingle(inputFile, outputDir string) bool {
 	if isASS {
 		if !a.SaveSubtitle(inputFile, outFile, final) {
 			return false
+		}
+		if data, err := os.ReadFile(outFile); err == nil {
+			if adjusted, changes := adjustASSBottomMargins(string(data)); len(changes) > 0 {
+				if err := os.WriteFile(outFile, []byte(adjusted), 0644); err != nil {
+					a.logf("error", "写入字幕文件失败: %s", err.Error())
+					failOut()
+					return false
+				}
+				for _, c := range changes {
+					a.logf("info", "样式 %s 底部边距 %d → %d", c.style, c.from, c.to)
+				}
+			}
 		}
 	} else {
 		var sb strings.Builder

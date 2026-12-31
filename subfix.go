@@ -3,6 +3,7 @@ package main
 import (
 	"regexp"
 	"sort"
+	"strconv"
 	"strings"
 	"unicode"
 )
@@ -40,11 +41,12 @@ type styledFrag struct {
 }
 
 type subtitleFixUnit struct {
-	index    int
-	kind     fixUnitKind
-	frags    []styledFrag
-	joiner   string
-	origText string
+	index         int
+	kind          fixUnitKind
+	frags         []styledFrag
+	joiner        string
+	origText      string
+	origBilingual bool
 
 	drop        bool
 	foreignEN   bool
@@ -65,6 +67,7 @@ var (
 	reLeadingHTMLTags  = regexp.MustCompile(`(?i)^(</?[^>]+>)+`)
 	reTrailingCloseTag = regexp.MustCompile(`(?i)(</[^>]+>|\{\\[^}]*\})+$`)
 	reLatinToken       = regexp.MustCompile(`[a-z]{2,}`)
+	reASSFontSizeTag   = regexp.MustCompile(`\\fs(\d+)`)
 )
 
 func isHiraganaKatakana(r rune) bool {
@@ -422,12 +425,14 @@ func planSubtitleFix(entries []SubtitleEntry) []subtitleFixUnit {
 	units := make([]subtitleFixUnit, len(entries))
 	for i, e := range entries {
 		frags := dedupeFragLines(parseStyledFrags(e.Text))
+		kind := classifyFrags(frags)
 		units[i] = subtitleFixUnit{
-			index:    i,
-			kind:     classifyFrags(frags),
-			frags:    frags,
-			joiner:   subtitleJoiner(e.Format),
-			origText: e.Text,
+			index:         i,
+			kind:          kind,
+			frags:         frags,
+			joiner:        subtitleJoiner(e.Format),
+			origText:      e.Text,
+			origBilingual: kind == fixKindBilingual,
 		}
 	}
 	groups := markOverlappingLangPairs(entries, units)
@@ -1273,6 +1278,185 @@ func layoutFixedSubtitle(text, joiner string) string {
 		out = strings.ReplaceAll(out, "\n", `\N`)
 	}
 	return out
+}
+
+func detectBilingualENFontSize(entries []SubtitleEntry) (int, bool) {
+	counts := map[int]int{}
+	for _, e := range entries {
+		if e.Format != "ass" && e.Format != "ssa" {
+			continue
+		}
+		lines := strings.Split(expandSubtitleBreaks(e.Text), "\n")
+		hasCJKLine := false
+		for _, ln := range lines {
+			if containsCJK(stripAllTags(ln)) {
+				hasCJKLine = true
+				break
+			}
+		}
+		if !hasCJKLine {
+			continue
+		}
+		for _, ln := range lines {
+			plain := strings.TrimSpace(stripAllTags(ln))
+			if plain == "" || containsCJK(plain) {
+				continue
+			}
+			m := reASSFontSizeTag.FindStringSubmatch(ln)
+			if len(m) != 2 {
+				continue
+			}
+			if v, err := strconv.Atoi(m[1]); err == nil && v > 0 {
+				counts[v]++
+			}
+		}
+	}
+	best, bestN := 0, 0
+	for sz, n := range counts {
+		if n > bestN || (n == bestN && (best == 0 || sz < best)) {
+			best, bestN = sz, n
+		}
+	}
+	if best > 0 {
+		return best, true
+	}
+	return 34, false
+}
+
+func applyBilingualENFontSize(units []subtitleFixUnit, size int, enforceAll bool) int {
+	if size <= 0 {
+		return 0
+	}
+	tag := "{\\fs" + strconv.Itoa(size) + "}"
+	changed := 0
+	for ui := range units {
+		u := &units[ui]
+		if u.joiner != `\N` || (u.origBilingual && !enforceAll) {
+			continue
+		}
+		hasZH, hasLatin := false, false
+		for _, f := range u.frags {
+			if isChineseLineLang(f.lang) {
+				hasZH = true
+			}
+			if f.lang == lineLangLatin {
+				hasLatin = true
+			}
+		}
+		if !hasZH || !hasLatin {
+			continue
+		}
+		for fi := range u.frags {
+			f := &u.frags[fi]
+			if f.lang != lineLangLatin {
+				continue
+			}
+			if reASSFontSizeTag.MatchString(f.prefix) || reASSFontSizeTag.MatchString(f.text) || reASSFontSizeTag.MatchString(f.raw) {
+				continue
+			}
+			if strings.Contains(strings.ToLower(f.prefix), `\r`) {
+				f.prefix += tag
+			} else {
+				f.prefix = tag + f.prefix
+			}
+			changed++
+		}
+	}
+	return changed
+}
+
+type assMarginAdjustment struct {
+	style string
+	from  int
+	to    int
+}
+
+func adjustASSBottomMargins(content string) (string, []assMarginAdjustment) {
+	lines := strings.Split(content, "\n")
+	playResY := 1080.0
+	inInfo := false
+	for _, line := range lines {
+		trimmed := strings.TrimSpace(line)
+		lower := strings.ToLower(trimmed)
+		if strings.HasPrefix(lower, "[") {
+			inInfo = lower == "[script info]"
+			continue
+		}
+		if !inInfo {
+			continue
+		}
+		colon := strings.Index(trimmed, ":")
+		if colon < 0 || strings.ToLower(strings.TrimSpace(trimmed[:colon])) != "playresy" {
+			continue
+		}
+		if v, err := strconv.ParseFloat(strings.TrimSpace(trimmed[colon+1:]), 64); err == nil && v > 0 {
+			playResY = v
+		}
+	}
+	minMargin := int(playResY*0.05 + 0.5)
+	if minMargin < 1 {
+		minMargin = 1
+	}
+	var changes []assMarginAdjustment
+	inStyles := false
+	alignIdx, marginIdx := 18, 21
+	for i, line := range lines {
+		trimmed := strings.TrimSpace(line)
+		lower := strings.ToLower(trimmed)
+		if strings.HasPrefix(lower, "[") {
+			inStyles = lower == "[v4+ styles]" || lower == "[v4 styles]"
+			alignIdx, marginIdx = 18, 21
+			if lower == "[v4 styles]" {
+				alignIdx, marginIdx = 12, 15
+			}
+			continue
+		}
+		if !inStyles {
+			continue
+		}
+		if strings.HasPrefix(lower, "format:") {
+			colon := strings.Index(line, ":")
+			if colon < 0 {
+				continue
+			}
+			ai, mi := -1, -1
+			for j, name := range strings.Split(line[colon+1:], ",") {
+				switch strings.ToLower(strings.TrimSpace(name)) {
+				case "alignment":
+					ai = j
+				case "marginv":
+					mi = j
+				}
+			}
+			if ai >= 0 && mi >= 0 {
+				alignIdx, marginIdx = ai, mi
+			}
+			continue
+		}
+		if !strings.HasPrefix(lower, "style:") {
+			continue
+		}
+		colon := strings.Index(line, ":")
+		if colon < 0 {
+			continue
+		}
+		fields := strings.Split(line[colon+1:], ",")
+		if alignIdx >= len(fields) || marginIdx >= len(fields) {
+			continue
+		}
+		align, err := strconv.Atoi(strings.TrimSpace(fields[alignIdx]))
+		if err != nil || align < 1 || align > 3 {
+			continue
+		}
+		mv, err := strconv.Atoi(strings.TrimSpace(fields[marginIdx]))
+		if err != nil || mv >= minMargin {
+			continue
+		}
+		fields[marginIdx] = strconv.Itoa(minMargin)
+		lines[i] = line[:colon+1] + strings.Join(fields, ",")
+		changes = append(changes, assMarginAdjustment{style: strings.TrimSpace(fields[0]), from: mv, to: minMargin})
+	}
+	return strings.Join(lines, "\n"), changes
 }
 
 func renderFixUnit(u subtitleFixUnit) string {

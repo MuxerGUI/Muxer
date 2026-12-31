@@ -560,6 +560,8 @@
   "字幕解析失败或为空": "Could not parse the subtitle, or it is empty",
   "字幕解析失败或清理后为空": "Could not parse the subtitle, or it is empty after cleaning",
   "字幕语言 %s · %d 条": "Subtitle language %s · %d lines",
+  "统一英文字号 %d · %d 行": "Unified English font size %d · %d lines",
+  "样式 %s 底部边距 %d → %d": "Style %s bottom margin %d → %d",
   "字幕质量检查": "Check subtitle quality",
   "字幕质量检查报告": "Subtitle quality report",
   "字幕质量检查通过，共 %d 条，未发现问题": "Check subtitle quality passed,  %d , found no problems",
